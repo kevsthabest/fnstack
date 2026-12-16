@@ -43,6 +43,8 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Luna | 0.3j FreeDOS guest via EXEC shim | agent/fnstack/qemu-guest-run | released · bf0a304 |
 | 2026-12-16 | Codex | 0.3k FreeCOM tail regression | agent/codex/phase0 | released |
 
+| 2026-12-16 | Codex | 0.3m redirected tail and RC8 HEALTH bench | agent/codex/phase0 | claimed |
+
 ## Open items
 
 - D7h reserved per contract. Verify on the target profile.
