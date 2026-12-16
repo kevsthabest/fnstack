@@ -39,8 +39,7 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Codex | 0.3f nonblocking UDP send and peer resolution | agent/codex/phase0 | released |
 | 2026-12-16 | Codex | 0.3g public TCP client API | agent/codex/phase0 | released |
 | 2026-12-16 | Codex | 0.3h bounded waits and game-time delivery | agent/codex/phase0 | released |
-
-| 2026-12-16 | Codex | 0.3i COM launch regression in Unicorn | agent/codex/phase0 | claimed |
+| 2026-12-16 | Codex | 0.3i COM launch regression in Unicorn | agent/codex/phase0 | released · 90ab133 |
 
 ## Open items
 
@@ -118,3 +117,15 @@ cargo fmt --check, python build.py, python tests/emulate.py and python tests/fix
 
 FNSTACK.COM 19,177 bytes, SHA-256 d631328591f9ac913e183f685e78a96fc04ac395c2056cd79d880a8ae16a6ba9.
 Unicorn observed 1,471 paragraphs (23,536 bytes), leaving 1,040 bytes against the 24 KiB standalone target. Combined gate remains HOLD. Hardware, boot profiles and consumers unchanged.
+
+### 0.3i transient COM launch test
+
+Run `python tests/emulate.py --launch`. PASS on the unchanged 0.3h COM
+(23,536 resident bytes requested). A separate PSP executed the presence
+check, invalid switch and /T via the installed multiplex handler. The
+scripted peer sent its UDP challenge after TCP HEALTH and FIN. The COM
+echoed the payload and exited with status 0. Standard emulator and
+simulated fixture tests also passed. Windows denied real loopback
+(10013). FreeDOS/QEMU, live server and hardware measurements remain
+pending. Use the 0.3h base image hash above and record the configured
+FNBENCH.COM hash separately. Keep consumers on hold.
