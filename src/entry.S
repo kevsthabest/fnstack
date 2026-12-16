@@ -225,6 +225,7 @@ send:
  testw %ax,%ax
  jz return
 resend:
+ movw %ax,sent_size
  movw %ax,%cx
  movw $tx,%si
  movw $0x0400,%ax
@@ -235,11 +236,20 @@ resend:
  popw %ds
  cld
  jnc return
+ # RC8 retries only CANT_SEND on the fixed, empty IPv4 ACK.
+ cmpb $12,%dh
+ jne failed
+ cmpw $60,sent_size
+ jne failed
+ cmpb $0x45,tx+14
+ jne failed
+ cmpw $0x2800,tx+16
+ jne failed
  cmpw $8,tx+12
  jne failed
  cmpb $6,tx+23
  jne failed
- cmpb $16,tx+47
+ cmpw $0x1050,tx+46
  jne failed
  cmpb $0,retry
  jne failed
@@ -258,8 +268,7 @@ return:
  popw %ds
  popal
  movw %cs:result,%ax
- movw %cs:ss0,%ss
- movl %cs:sp0,%esp
+ lssl %cs:sp0,%esp
  movb $0,%cs:busy
  iretw
 
@@ -335,8 +344,7 @@ invalid:
  popw %ds
 restore:
  popal
- movw %cs:irqss,%ss
- movl %cs:irqsp,%esp
+ lssl %cs:irqsp,%esp
  popfw
  lretw
 
@@ -359,11 +367,12 @@ handles: .long 0
 mac: .space 6
 busy: .byte 0
 retry: .byte 0
-ss0: .word 0
+sent_size: .word 0
 sp0: .long 0
+ss0: .word 0
 seg: .word 0
-irqss: .word 0
 irqsp: .long 0
+irqss: .word 0
 irqseg: .word 0
 owner: .word 0
 reserved: .word 0
@@ -376,6 +385,3 @@ result: .word 0
 irqtop:
 rx: .space 3028
 tx: .space 1514
-
-
-

@@ -35,6 +35,7 @@ def intr(u,n,_):
         elif a==0x400:
             out.append(bytes(u.mem_read(pointer('DS','SI'),reg('CX'))))
             if fail:
+                reg('DH',fail)
                 reg('EFLAGS',reg('EFLAGS')|1)
                 fail=False
         else:raise AssertionError(hex(a))
@@ -118,7 +119,7 @@ assert len(out)==before
 poll()
 assert out[-1][42:]==data
 inject(tcp(901,seq+9,24,b'OK'))
-fail=True
+fail=12
 poll()
 assert out[-1]==out[-2] and out[-1][47]==16
 inject(tcp(903,seq+9,24,b'\r\n'))
@@ -126,6 +127,12 @@ poll()
 assert out[-1][47]==17
 inject(tcp(905,seq+10,17))
 assert poll()==1 and out[-1][47]==16
+# A different driver error must not trigger a second send.
+inject(tcp(905,seq+10,17))
+before=len(out)
+fail=5
+assert poll()==2 and len(out)==before+1
+print("PASS non-retryable ACK fault")
 for b in out:
     if b[12:14]==b'\x08\0':
         n=int.from_bytes(b[16:18],'big')

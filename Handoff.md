@@ -32,7 +32,7 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Codex | 0.4a emulator size measurement | agent/codex/phase0 | released · 35b1589 |
 | 2026-12-16 | Codex | 0.5a interim report | agent/codex/phase0 | released · 35b1589 |
 | 2026-12-16 | Codex | 0.1b locate RC8 and verify HEALTH definition | agent/codex/phase0 | released |
-| 2026-12-16 | Codex | 0.3b RC8 callback and ACK retry parity | agent/codex/phase0 | active |
+| 2026-12-16 | Codex | 0.3b RC8 callback and ACK retry parity | agent/codex/phase0 | released |
 
 ## Open items
 
@@ -72,3 +72,7 @@ dos/transfer.rs 107–130, 163–170 and wifi/dashboard.py 14–23 define
 200 H1 plus 13 uppercase hex words and CRLF. HEALTH requires DIAG.
 wifi/fnet.py 112–125 expects a server banner and authentication first.
 The source is a DOS listener. Do not run that listener alongside FNSTACK.
+
+### 0.3b RC8 callback and ACK retry parity
+
+Unicorn passed high ESP restoration, byte-identical retry on DH=12 and no retry on DH=5. 962 paragraphs. SHA-256 af0b5d331d8c559c06a3b4bb7a90c5b838312d23f04d357faea591b4c6e33994. Hardware pending.
