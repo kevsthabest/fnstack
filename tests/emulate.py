@@ -18,10 +18,17 @@ def run(start,stop):
     assert reg('CS')*16+reg('IP')==stop,(hex(reg('IP')),hex(reg('SP')))
 def pointer(seg,off):return reg(seg)*16+reg(off)
 def intr(u,n,_):
-    global mux,receiver,size,fail
+    global mux,receiver,size,fail,exit_code
     a=reg('AX')
     if n==0x21:
-        if a==0x352f:reg('ES',0x700);reg('BX',0)
+        if a==0x352f and 'mux' in globals():
+            reg('ES',base>>4);reg('BX',mux)
+        elif a==0x352f:reg('ES',0x700);reg('BX',0)
+        elif a>>8==0x4c:
+            exit_code=a&255
+            u.emu_stop()
+        elif a>>8==9:
+            messages.append(bytes(u.mem_read(pointer('DS','DX'),128)).split(b'$')[0])
         elif a==0x351c:reg('ES',0x700);reg('BX',0x20)
         elif a==0x251c:globals()['tick_vector']=reg('DX')
         elif a==0x3528:reg('ES',0x700);reg('BX',0x10)
@@ -31,8 +38,8 @@ def intr(u,n,_):
         elif a==0x3100:
             size=reg('DX')*16
             u.emu_stop()
-        elif a>>8!=9:raise AssertionError(hex(a))
-    elif n==0x2f and a==0xd700:pass
+        else:raise AssertionError(hex(a))
+    elif n==0x2f and a==0xd700 and 'mux' not in globals():pass
     elif n==0x2f:
         if clock_step and a in (0xd7f1,0xd7f2):
             now=int.from_bytes(u.mem_read(0x46c,4),'little')
@@ -42,6 +49,8 @@ def intr(u,n,_):
         u.mem_write(pointer('SS','SP'),frame)
         reg('CS',base>>4)
         reg('IP',mux)
+        if launching and a==0xd7f1 and out:
+            u.emu_stop()
     elif n==0x60:
         reg('EFLAGS',reg('EFLAGS')&~1)
         if a==0x201:
@@ -61,6 +70,8 @@ peer=bytes.fromhex('020000000001')
 ip=bytes([192,0,2,2])
 remote=bytes([192,0,2,1])
 out=[]
+messages=[]
+launching=False
 clock_step=0
 fail=False
 u.hook_add(UC_HOOK_INTR,intr)
@@ -111,6 +122,53 @@ def frame(proto,t):
     return mac+peer+b'\x08\0'+h+t[:pos]+pack('!H',c)+t[pos+2:]
 def tcp(seq,ack,flags,data=b''):
     return frame(6,pack('!HHIIBBHHH',8023,port,seq,ack,80,flags,1460,0,0)+data)
+
+if '--launch' in sys.argv:
+    # Run the transient copy from a different PSP. Pause before each poll
+    # to feed the resident packet callback outside Unicorn's interrupt hook.
+    launching=True
+    assert messages[-1].startswith(b'FNSTACK spike installed')
+    guest=0x40000
+    def launch(tail):
+        global exit_code
+        exit_code=None
+        for name in ('CS','DS','ES','SS'):
+            reg(name,guest>>4)
+        reg('ESP',0xfffe)
+        u.mem_write(guest+128,bytes([len(tail)])+tail+b'\r')
+        u.mem_write(guest+256,Path('FNSTACK.COM').read_bytes())
+        u.emu_start(guest+256,0,count=500000)
+    def deliver(packet):
+        assert exit_code is None and reg('CS')*16+reg('IP')==base+mux
+        saved=u.context_save()
+        out.clear()
+        inject(packet)
+        u.context_restore(saved)
+        u.emu_start(base+mux,0,count=500000)
+    launch(b'')
+    assert exit_code==0 and messages[-1].startswith(b'FNSTACK spike resident')
+    launch(b' /X')
+    assert exit_code==1 and not out
+    launch(b' /T')
+    assert out[-1][12:14]==b'\x08\x06'
+    deliver(mac+peer+bytes.fromhex('08060001080006040002')+peer+remote+mac+ip)
+    port,dest,seq=unpack('!HHI',out[-1][34:42])
+    assert dest==8023 and out[-1][47]==2
+    deliver(tcp(900,seq+1,18))
+    assert out[-1][54:]==b'HEALTH\r\n'
+    deliver(tcp(901,seq+9,24,HEALTH))
+    assert out[-1][47]==17
+    deliver(tcp(901+len(HEALTH),seq+10,17))
+    assert out[-1][47]==16
+    payload=b'FNSTACK12345678'
+    deliver(frame(17,pack('!HHHH',8024,8024,len(payload)+8,0)+payload))
+    # Short Ethernet frames carry padding beyond the UDP datagram.
+    echo=out[-1]
+    assert echo[23]==17 and unpack('!HHH',echo[34:40])==(8024,8024,8+len(payload))
+    assert echo[42:42+len(payload)]==payload and exit_code==0
+    assert messages[-1].startswith(b'TCP OK and UDP echo sent')
+    print('PASS install, presence, invalid argument, /T HEALTH, FIN then UDP echo')
+    sys.exit(0)
 assert invoke(mux,0xd700,True)==0xd7ff and reg('SI')*16==size
 assert poll(True)==0
 assert out[-1][12:14]==b'\x08\x06'
