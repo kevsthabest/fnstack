@@ -31,7 +31,7 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Codex | 0.3a resident fixture and emulator tests | agent/codex/phase0 | released · 35b1589 |
 | 2026-12-16 | Codex | 0.4a emulator size measurement | agent/codex/phase0 | released · 35b1589 |
 | 2026-12-16 | Codex | 0.5a interim report | agent/codex/phase0 | released · 35b1589 |
-| 2026-12-16 | Codex | 0.1b locate RC8 and verify HEALTH definition | agent/codex/phase0 | active |
+| 2026-12-16 | Codex | 0.1b locate RC8 and verify HEALTH definition | agent/codex/phase0 | released |
 
 ## Open items
 
@@ -61,3 +61,13 @@ Compare with RC8 and confirm server framing before claiming interoperability.
   ATHPKT, LOADHIGH and S6CHECK /M before and after. Combined FNIPX and
   FNDRIVE footprint unknown. If over budget relocate buffers, then split,
   then revise using measured evidence. No boot changes or hardware runs.
+
+### 0.1b locate RC8 and verify HEALTH definition
+
+Found the local 2026-12-13/new-chat-3/rc8/ferric-net kit (Cargo.toml 1.0.0-rc.8).
+dos/entry.S SHA-256 61227acd0e13588075d3a2b4b8ad9b8a6d138a4ae97906e986f0429af4680569.
+Lines 572–576 use LSS. Lines 729–756 only retry DH=12 on a pure ACK.
+dos/transfer.rs 107–130, 163–170 and wifi/dashboard.py 14–23 define
+200 H1 plus 13 uppercase hex words and CRLF. HEALTH requires DIAG.
+wifi/fnet.py 112–125 expects a server banner and authentication first.
+The source is a DOS listener. Do not run that listener alongside FNSTACK.
