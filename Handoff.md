@@ -7,7 +7,7 @@ before starting it; leave the result here when you stop.
 
 - Specs locked: FNSTACK v0.4 (SPEC.md), FNDRIVE v0.7, FNIPX v0.1 — all
   owner decisions ruled (see SPEC §8 / FNDRIVE §9).
-- Phase 0 through 0.3q. Authenticated RC8 HEALTH passed in independent FreeDOS guests. Game timing, Option 2 and combined memory qualification remain open.
+- Phase 0 report 0.5b below supersedes earlier status notes. FNIPX repair recommended. Combined acceptance pending.
 - Sibling repos: `kevsthabest/fndrive`, `kevsthabest/fnipx`. FerricNet
   itself lives in `kevsthabest/dynabook-agentd`; the drivers lineage is
   `kevsthabest/ferric-drivers`.
@@ -48,14 +48,66 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Codex | 0.3o independent FreeDOS pair runner | agent/codex/phase0 | released |
 | 2026-12-16 | Luna | 0.3p independent FreeDOS pair | agent/fnstack/qemu-guest-run | released · d00c3c5 |
 | 2026-12-16 | Codex | 0.3q RC8 startup and guest evidence | agent/codex/phase0 | released |
+| 2026-12-16 | Luna | 0.3r–0.3t guest harness, DOOM and S6CHECK | agent/fnstack/qemu-guest-run | released · 66d8d81 |
+| 2026-12-16 | Codex | 0.5b Phase 0 decision report | agent/codex/phase0 | released |
 
-| 2026-12-16 | Codex | 0.5b Phase 0 decision report | agent/codex/phase0 | claimed |
+## Phase 0 report · 0.5b · 2026-12-16
 
-## Open items
+**Recommendation: GO for FNSTACK as the basis for FNIPX repair and
+integration testing. HOLD combined acceptance and FNDRIVE rollout.**
+This is the recommendation for owner review. It does not authorize a
+merge, deployment or new consumer phase. The hardware results justify
+continuing with the shared stack. No memory redesign is justified yet.
 
-- D7h reserved per contract. Verify on the target profile.
-- Open for claim: idle and active game timing, Option 2 hardware and combined memory measurements.
-- Phase 0 go/no-go after measurement — owner's call on the report.
+### Evidence and scope
+
+- [Reuse audit](docs/reuse-audit.md) and [API contract](docs/api-contract.md).
+  Reused FerricNet framing, checksums and packet-driver conventions.
+  The passive TCP server required a separate active client. The prototype
+  supports one TCP stream and one deferred UDP socket, with bounded waits.
+- [Independent guest exchange](tests/guest/evidence/pair-result-0.3p.json).
+  Two FreeDOS guests completed RC8 authentication, PWD and HEALTH with
+  13 validated counters. The hardware /T result covers TCP and UDP echo
+  against the fixture. Authentication was verified separately in guests.
+- [DynaBook record, 0.3s and 0.3t](https://github.com/kevsthabest/fnstack/blob/66d8d812630bb70dcd747d3d40e9c2437e060895/Handoff.md).
+  Accept the owner's Option 6 substitution for connected timing. Option 2
+  lacks networking by default and was not tested. DOOM single-player at
+  THROTTLE 0 received all 600 sequences plus one duplicate, zero holes,
+  zero invalid packets and a maximum gap of three BIOS ticks. This
+  supports callback progress during this game. It does not certify IPX
+  multiplayer, wall-clock latency or an exclusively timer-driven path.
+  The idle control missed the first 38 sequences during neighbor setup.
+  Long-idle loss remains a separate observation with cause unconfirmed.
+- FNSTACK requested 23,568 bytes in Unicorn, 1,008 bytes below the
+  24 KiB design target. On the AGENTD profile with AGENTD stopped,
+  ATHPKT resident and FNTIME absent, S6CHECK /M largest free block fell
+  from 611 to 588 KiB with a low load. The observed delta is 23 KiB.
+  LOADHIGH failed. FNIPX did not stay resident. There is no measured
+  two- or three-component result. The guest FNIPX size (4,896 bytes)
+  and FNDRIVE budget cannot substitute for the [§4 gate](SPEC.md).
+  The combined result is unmeasured, not a demonstrated budget miss.
+
+### Order of work
+
+1. FNSTACK: isolate the LOADHIGH failure. Record the failing install
+   stage, DOS or packet-driver error, PSP segment and UMB availability
+   against a clean low-load control on the same profile.
+2. FNIPX: [findings at 1ccc015](https://github.com/kevsthabest/fnipx/blob/1ccc015/Handoff.md).
+   Close any acquired socket before unregistering on failed install.
+   Never free code while its callback is still reachable. Demonstrate a
+   forced failure, successful cleanup, same-boot retry and usable /T.
+   Until fixed, reboot after failed installation.
+3. Trace the registration send result, neighbor resolution and UDP 213
+   delivery through the host to the relay. A clean /T and local relay
+   probe do not establish where the registration datagram disappeared.
+   Repeat S6CHECK /M after a successful two-component high load.
+4. At the separately authorized FNDRIVE integration milestone, measure
+   the baseline and each LOADHIGH step with all three resident, FNTIME
+   absent, and a game running over IPX from the mapped drive. Preserve
+   tool output, versions, placement and hashes. If the combined gate
+   misses, relocate buffers, then split components, then revise the
+   design based on repeat measurements. Keep multiplayer acceptance
+   separate per SPEC §5.
 
 ## Historical baseline at 35b1589, 2026-12-16
 
