@@ -33,7 +33,7 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Codex | 0.5a interim report | agent/codex/phase0 | released · 35b1589 |
 | 2026-12-16 | Codex | 0.1b locate RC8 and verify HEALTH definition | agent/codex/phase0 | released |
 | 2026-12-16 | Codex | 0.3b RC8 callback and ACK retry parity | agent/codex/phase0 | released |
-| 2026-12-16 | Codex | 0.3c RC8 HEALTH framing and parser checks | agent/codex/phase0 | active |
+| 2026-12-16 | Codex | 0.3c RC8 HEALTH framing and parser checks | agent/codex/phase0 | released |
 
 ## Open items
 
@@ -77,3 +77,7 @@ The source is a DOS listener. Do not run that listener alongside FNSTACK.
 ### 0.3b RC8 callback and ACK retry parity
 
 Unicorn passed high ESP restoration, byte-identical retry on DH=12 and no retry on DH=5. 962 paragraphs. SHA-256 af0b5d331d8c559c06a3b4bb7a90c5b838312d23f04d357faea591b4c6e33994. Hardware pending.
+
+### 0.3c RC8 HEALTH framing and parser checks
+
+Real RC8 dashboard.health accepted 13/13 fixture counters. Unicorn passed a split 125-byte reply and refused denial, malformed, extra and out-of-range data. 1,009 paragraphs. SHA-256 003aecda37964d6b8c80fa84070458c294c4ad7d6f2ca27e52091fc633f73185. This tests post-login framing only. Authentication and a live independent server remain pending.

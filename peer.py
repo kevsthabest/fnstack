@@ -4,6 +4,11 @@ import socket
 import time
 
 
+# Fixed synthetic counters following RC8's post-login DIAG format.
+SAMPLE = (123, 123, 81, 1, 0, 0, 6, 0, 0, 2, 1, 8976, 360000)
+HEALTH = ("200 H1" + "".join(f" {v:08X}" for v in SAMPLE) + "\r\n").encode("ascii")
+
+
 def serve(host, client):
     with socket.socket() as tcp, socket.socket(type=socket.SOCK_DGRAM) as udp:
         tcp.bind((host, 8023))
@@ -18,7 +23,7 @@ def serve(host, client):
             conn.settimeout(10)
             if conn.makefile("rb").readline(9) != b"HEALTH\r\n":
                 raise ValueError("Wrong request")
-            conn.sendall(b"OK\r\n")
+            conn.sendall(HEALTH)
             conn.shutdown(socket.SHUT_WR)
             if conn.recv(1):
                 raise ValueError("Expected EOF")

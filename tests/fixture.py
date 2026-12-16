@@ -5,6 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from configure import configure
+from peer import HEALTH
 
 image = Path("FNSTACK.COM").read_bytes()
 lease = "PACKETINT 0x60\nIPADDR 10.0.1.2\nNETMASK 255.255.255.0\nGATEWAY 10.0.1.1"
@@ -32,7 +33,7 @@ if "--loopback" not in sys.argv:
     udp.recvfrom.side_effect = lambda _: udp.sendto.call_args.args
     with patch("socket.socket", side_effect=[listener, udp]):
         serve(host, client)
-    connection.sendall.assert_called_once_with(b"OK\r\n")
+    connection.sendall.assert_called_once_with(HEALTH)
     print("Simulated sockets only")
     sys.exit(0)
 
@@ -44,7 +45,7 @@ with subprocess.Popen([sys.executable, "peer.py", host, client], stdout=subproce
             udp.settimeout(3)
             with socket.create_connection((host,8023), 3, (client,0)) as tcp:
                 tcp.sendall(b"HEALTH\r\n")
-                assert tcp.makefile("rb").read() == b"OK\r\n"
+                assert tcp.makefile("rb").read() == HEALTH
             data, source = udp.recvfrom(2048)
             udp.sendto(data, source)
             assert p.wait(3) == 0

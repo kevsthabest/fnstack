@@ -1,5 +1,8 @@
 """Execute the actual COM with mocked DOS/packet interrupts, no network."""
 from pathlib import Path
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from peer import HEALTH
 from struct import pack, unpack
 from unicorn import Uc, UC_ARCH_X86, UC_MODE_16, UC_HOOK_INTR
 from unicorn import x86_const as x
@@ -118,17 +121,17 @@ poll()
 assert len(out)==before
 poll()
 assert out[-1][42:]==data
-inject(tcp(901,seq+9,24,b'OK'))
+inject(tcp(901,seq+9,24,HEALTH[:2]))
 fail=12
 poll()
 assert out[-1]==out[-2] and out[-1][47]==16
-inject(tcp(903,seq+9,24,b'\r\n'))
+inject(tcp(903,seq+9,24,HEALTH[2:]))
 poll()
 assert out[-1][47]==17
-inject(tcp(905,seq+10,17))
+inject(tcp(901+len(HEALTH),seq+10,17))
 assert poll()==1 and out[-1][47]==16
 # A different driver error must not trigger a second send.
-inject(tcp(905,seq+10,17))
+inject(tcp(901+len(HEALTH),seq+10,17))
 before=len(out)
 fail=5
 assert poll()==2 and len(out)==before+1
@@ -149,3 +152,16 @@ u.mem_write(0x46c,pack('<I',1300))
 assert poll()==2
 print("PASS midnight and retry exhaustion")
 
+
+for invalid in [b"550 Denied\r\n", HEALTH.lower(), HEALTH+b"X",
+                HEALTH.replace(b"00000006",b"00000011"),
+                HEALTH[:-10]+b"FFFFFFFF\r\n"]:
+    assert poll(True)==0
+    inject(mac+peer+bytes.fromhex('08060001080006040002')+peer+remote+mac+ip)
+    poll()
+    port,_,seq=unpack('!HHI',out[-1][34:42])
+    inject(tcp(900,seq+1,18))
+    poll()
+    inject(tcp(901,seq+9,24,invalid))
+    assert poll()==2
+print("PASS RC8 denial, invalid syntax, oversize and out-of-range counters")

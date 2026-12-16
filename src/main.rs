@@ -22,7 +22,37 @@ fn checksum(data: &[u8]) -> u16 {
     !(sum as u16)
 }
 const REQUEST: &[u8] = b"HEALTH\r\n";
-const ANSWER: &[u8] = b"OK\r\n";
+// RC8 dos/transfer.rs emits exactly 13 spaced hexadecimal counters.
+const HEALTH_LEN: usize = 6 + 13 * 9 + 2;
+fn valid_health(line: &[u8; HEALTH_LEN]) -> bool {
+    if !line.starts_with(b"200 H1") || !line.ends_with(b"\r\n") {
+        return false;
+    }
+    for (i, chunk) in line[6..HEALTH_LEN - 2].chunks_exact(9).enumerate() {
+        if chunk[0] != b' ' {
+            return false;
+        }
+        let mut value = 0u32;
+        for &b in &chunk[1..] {
+            let digit = match b {
+                b'0'..=b'9' => b - b'0',
+                b'A'..=b'F' => b - b'A' + 10,
+                _ => return false,
+            };
+            value = (value << 4) | digit as u32;
+        }
+        let limit = match i {
+            6 => 16,
+            0..=8 | 11 => 65535,
+            12 => 777600,
+            _ => u32::MAX,
+        };
+        if value > limit {
+            return false;
+        }
+    }
+    true
+}
 #[derive(Clone, Copy, PartialEq)]
 enum Phase {
     Idle,
@@ -41,6 +71,7 @@ struct Client {
     ack: u32,
     last: u32,
     retries: u8,
+    reply: [u8; HEALTH_LEN],
     received: usize,
     echo: bool,
     pending_ack: bool,
@@ -54,6 +85,7 @@ static mut CLIENT: Client = Client {
     ack: 0,
     last: 0,
     retries: 0,
+    reply: [0; HEALTH_LEN],
     received: 0,
     echo: false,
     pending_ack: false,
@@ -159,7 +191,15 @@ impl Client {
                         {
                             if seq == self.ack {
                                 let payload = &t[h..];
-                                if !ANSWER[self.received..].starts_with(payload) {
+                                let end = self.received + payload.len();
+                                if end > HEALTH_LEN {
+                                    self.phase = Failed;
+                                    return 0;
+                                }
+                                self.reply[self.received..end].copy_from_slice(payload);
+                                if (end == HEALTH_LEN && !valid_health(&self.reply))
+                                    || (end < HEALTH_LEN && payload.contains(&b'\n'))
+                                {
                                     self.phase = Failed;
                                     return 0;
                                 }
@@ -169,7 +209,7 @@ impl Client {
                                     self.peer_fin = true;
                                     self.ack = self.ack.wrapping_add(1);
                                 }
-                                if self.received == ANSWER.len() {
+                                if self.received == HEALTH_LEN {
                                     self.phase = Fin;
                                     self.seq = ack;
                                     self.retries = 0;
