@@ -7,8 +7,7 @@ before starting it; leave the result here when you stop.
 
 - Specs locked: FNSTACK v0.4 (SPEC.md), FNDRIVE v0.7, FNIPX v0.1 — all
   owner decisions ruled (see SPEC §8 / FNDRIVE §9).
-- No code yet. Next step is **Phase 0** (PLAN.md): reuse audit → API
-  contract note → resident prototype → measurement → report.
+- Phase 0 through 0.3h. Public TCP, UDP, bounded waits and BIOS tick delivery passed scripted emulator checks. Guest and bench qualification pending.
 - Sibling repos: `kevsthabest/fndrive`, `kevsthabest/fnipx`. FerricNet
   itself lives in `kevsthabest/dynabook-agentd`; the drivers lineage is
   `kevsthabest/ferric-drivers`.
@@ -27,9 +26,93 @@ before starting it; leave the result here when you stop.
 
 | Date | Who | Step claimed | Branch | State |
 |---|---|---|---|---|
-| — | — | (Phase 0 unclaimed) | — | open |
+| 2026-12-16 | Codex | 0.1 RC6 reuse audit | agent/codex/phase0 | released · 35b1589 |
+| 2026-12-16 | Codex | 0.2 ABI contract | agent/codex/phase0 | released · 35b1589 |
+| 2026-12-16 | Codex | 0.3a resident fixture and emulator tests | agent/codex/phase0 | released · 35b1589 |
+| 2026-12-16 | Codex | 0.4a emulator size measurement | agent/codex/phase0 | released · 35b1589 |
+| 2026-12-16 | Codex | 0.5a interim report | agent/codex/phase0 | released · 35b1589 |
+| 2026-12-16 | Codex | 0.1b locate RC8 and verify HEALTH definition | agent/codex/phase0 | released |
+| 2026-12-16 | Codex | 0.3b RC8 callback and ACK retry parity | agent/codex/phase0 | released |
+| 2026-12-16 | Codex | 0.3c RC8 HEALTH framing and parser checks | agent/codex/phase0 | released |
+| 2026-12-16 | Codex | 0.3d FreeDOS and QEMU availability check | agent/codex/phase0 | released |
+| 2026-12-16 | Codex | 0.3e registration and deferred UDP receive | agent/codex/phase0 | released |
+| 2026-12-16 | Codex | 0.3f nonblocking UDP send and peer resolution | agent/codex/phase0 | released |
+| 2026-12-16 | Codex | 0.3g public TCP client API | agent/codex/phase0 | released |
+| 2026-12-16 | Codex | 0.3h bounded waits and game-time delivery | agent/codex/phase0 | released |
 
 ## Open items
 
-- Multiplex interrupt assignment — decided in the Phase 0 contract note.
+- D7h reserved per contract. Verify on the target profile.
+- Open for claim: FreeDOS/QEMU, authenticated independent server, actual game timing, Option 2 hardware and combined memory measurements. No active claims.
 - Phase 0 go/no-go after measurement — owner's call on the report.
+
+## Historical baseline at 35b1589, 2026-12-16
+
+[Reuse audit](docs/reuse-audit.md) · [API contract](docs/api-contract.md)
+
+The available FerricNet branch ended at RC6 afb9bd64. Reused the frame
+codec, checksums and packet access pattern. The source TCP endpoint is
+passive. The spike implements a limited active client against a fixture.
+Compare with RC8 and confirm server framing before claiming interoperability.
+
+- python build.py produced FNSTACK.COM, 10,997 bytes, SHA-256
+  822ac5a27987a66065798ed34c8557cf5453e6ca2ee7d31b55fd9bc0bb3829fa.
+- python tests/emulate.py under Unicorn 2.1.4 observed INT 21h/31h DX=960
+  paragraphs (15,360 bytes including PSP and private stacks). Query agrees.
+  PASS presence, far returns, ARP retry, ring full, corrupt UDP rejection,
+  1472-byte echo, split TCP response, pure ACK retry, FIN, midnight rollover
+  and retry exhaustion.
+- python tests/fixture.py passed lease and mocked socket checks.
+  Loopback attempt blocked by Windows error 10013.
+- HOLD consumer work. Under the standalone target in emulation only.
+  Remaining evidence includes FreeDOS/QEMU, actual server, Option 2 with
+  ATHPKT, LOADHIGH and S6CHECK /M before and after. Combined FNIPX and
+  FNDRIVE footprint unknown. If over budget relocate buffers, then split,
+  then revise using measured evidence. No boot changes or hardware runs.
+
+### 0.1b locate RC8 and verify HEALTH definition
+
+Found the local 2026-12-13/new-chat-3/rc8/ferric-net kit (Cargo.toml 1.0.0-rc.8).
+dos/entry.S SHA-256 61227acd0e13588075d3a2b4b8ad9b8a6d138a4ae97906e986f0429af4680569.
+Lines 572–576 use LSS. Lines 729–756 only retry DH=12 on a pure ACK.
+dos/transfer.rs 107–130, 163–170 and wifi/dashboard.py 14–23 define
+200 H1 plus 13 uppercase hex words and CRLF. HEALTH requires DIAG.
+wifi/fnet.py 112–125 expects a server banner and authentication first.
+The source is a DOS listener. Do not run that listener alongside FNSTACK.
+
+### 0.3b RC8 callback and ACK retry parity
+
+Unicorn passed high ESP restoration, byte-identical retry on DH=12 and no retry on DH=5. 962 paragraphs. SHA-256 af0b5d331d8c559c06a3b4bb7a90c5b838312d23f04d357faea591b4c6e33994. Hardware pending.
+
+### 0.3c RC8 HEALTH framing and parser checks
+
+Real RC8 dashboard.health accepted 13/13 fixture counters. Unicorn passed a split 125-byte reply and refused denial, malformed, extra and out-of-range data. 1,009 paragraphs. SHA-256 003aecda37964d6b8c80fa84070458c294c4ad7d6f2ca27e52091fc633f73185. This tests post-login framing only. Authentication and a live independent server remain pending.
+
+### 0.3d FreeDOS and QEMU availability check
+
+Blocked for execution. No qemu-system-i386 or x86_64 executable found in the local tool and workspace search. WSL returned E_ACCESSDENIED. The RC8 runner expects Linux QEMU, mtools and jemm.img. No guest or hardware pass claimed. Reclaim guest execution when available.
+
+### 0.3e registration and deferred UDP receive
+
+Unicorn passed registration, two-slot receive FIFO with drop-newest, short-buffer preservation, stale handles, actual INT 28h chaining, RETF and one nested dequeue. ISR delivery stayed deferred. 1,283 paragraphs. SHA-256 2cfcc0b8846d349bbed17e22368103d15b6369b8358002cd5c72f7c26b9ccda7. One socket, fixed peer, no game scheduling claim.
+
+### 0.3f nonblocking UDP send and peer resolution
+
+cargo fmt --check, python build.py, python tests/emulate.py and python tests/fixture.py passed. Simulated sockets only. UDP checks covered empty, odd and 1472-byte packets, invalid peer, oversize, ARP miss and expiry, checksum and link errors.
+
+FNSTACK.COM 16,765 bytes. SHA-256 ccf2f9d0e966fff428e0e0dc79122a21c96a2b1985b7512bb6753eb0dfc0234d.
+INT 21h/31h requested 1,320 paragraphs (21,120 bytes). Standalone target
+margin 3,456 bytes. Combined footprint unknown. HOLD for consumers until
+FreeDOS/QEMU, live server, Option 2 and S6CHECK /M evidence. No staging,
+profile edits or hardware tests.
+
+### 0.3g public TCP client API
+
+Unicorn executed INT 2Fh D720–D723 against a scripted peer on port 8022. PASS short send, partial ACK and suffix retransmission, duplicate data, sequence wrap, partial receive, UDP in parallel, FIN, stale handle and reset. Bench HEALTH still passed. One 256-byte window each way. 1,440 paragraphs. SHA-256 3aa4f600c80f49815bca596788e23ddfca8b3026579c57316c1947d92b31ddbd. Zero-timeout calls at this checkpoint.
+
+### 0.3h bounded waits and game-time delivery
+
+cargo fmt --check, python build.py, python tests/emulate.py and python tests/fixture.py passed. Simulated sockets. Covered send and receive waits, connect and close cleanup, midnight, frozen clock fallback, unchanged tick suppression, chained INT 1Ch return, UDP behind queued ARP, zero timer TX and normal idle ARP reply. No private PIT programming. Delivery requires the BIOS chain to advance or another service opportunity. No actual game pass claimed.
+
+FNSTACK.COM 19,177 bytes, SHA-256 d631328591f9ac913e183f685e78a96fc04ac395c2056cd79d880a8ae16a6ba9.
+Unicorn observed 1,471 paragraphs (23,536 bytes), leaving 1,040 bytes against the 24 KiB standalone target. Combined gate remains HOLD. Hardware, boot profiles and consumers unchanged.

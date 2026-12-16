@@ -1,0 +1,404 @@
+"""Execute the actual COM with mocked DOS/packet interrupts, no network."""
+from pathlib import Path
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from peer import HEALTH
+from struct import pack, unpack
+from unicorn import Uc, UC_ARCH_X86, UC_MODE_16, UC_HOOK_INTR
+from unicorn import x86_const as x
+
+u=Uc(UC_ARCH_X86,UC_MODE_16)
+u.mem_map(0,0x100000)
+def reg(name,value=None):
+    i=getattr(x,'UC_X86_REG_'+name)
+    if value is None:return u.reg_read(i)
+    u.reg_write(i,value)
+def run(start,stop):
+    u.emu_start(start,stop,count=30000000)
+    assert reg('CS')*16+reg('IP')==stop,(hex(reg('IP')),hex(reg('SP')))
+def pointer(seg,off):return reg(seg)*16+reg(off)
+def intr(u,n,_):
+    global mux,receiver,size,fail
+    a=reg('AX')
+    if n==0x21:
+        if a==0x352f:reg('ES',0x700);reg('BX',0)
+        elif a==0x351c:reg('ES',0x700);reg('BX',0x20)
+        elif a==0x251c:globals()['tick_vector']=reg('DX')
+        elif a==0x3528:reg('ES',0x700);reg('BX',0x10)
+        elif a==0x2528:globals()['idle']=reg('DX')
+        elif a==0x3560:reg('ES',0x800);reg('BX',0)
+        elif a==0x252f:mux=reg('DX')
+        elif a==0x3100:
+            size=reg('DX')*16
+            u.emu_stop()
+        elif a>>8!=9:raise AssertionError(hex(a))
+    elif n==0x2f and a==0xd700:pass
+    elif n==0x2f:
+        if clock_step and a in (0xd7f1,0xd7f2):
+            now=int.from_bytes(u.mem_read(0x46c,4),'little')
+            u.mem_write(0x46c,pack('<I',(now+clock_step)%0x1800b0))
+        frame=pack('<HHH',reg('IP'),reg('CS'),reg('FLAGS'))
+        reg('SP',reg('SP')-6)
+        u.mem_write(pointer('SS','SP'),frame)
+        reg('CS',base>>4)
+        reg('IP',mux)
+    elif n==0x60:
+        reg('EFLAGS',reg('EFLAGS')&~1)
+        if a==0x201:
+            receiver=reg('DI')
+            reg('AX',1)
+        elif a==0x600:u.mem_write(pointer('ES','DI'),mac)
+        elif a==0x400:
+            out.append(bytes(u.mem_read(pointer('DS','SI'),reg('CX'))))
+            if fail:
+                reg('DH',fail)
+                reg('EFLAGS',reg('EFLAGS')|1)
+                fail=False
+        else:raise AssertionError(hex(a))
+    else:raise AssertionError(n)
+mac=bytes.fromhex('020000000002')
+peer=bytes.fromhex('020000000001')
+ip=bytes([192,0,2,2])
+remote=bytes([192,0,2,1])
+out=[]
+clock_step=0
+fail=False
+u.hook_add(UC_HOOK_INTR,intr)
+u.mem_write(0x8003,b'PKT DRVR')
+base=0x20000
+for name in ['CS','DS','ES','SS']:reg(name,base>>4)
+reg('ESP',0xfffe)
+u.mem_write(base+256,Path('FNSTACK.COM').read_bytes())
+u.emu_start(base+256,0,count=50000)
+print('TSR paragraphs',size//16,'bytes',size)
+assert size<=24576
+def invoke(addr,ax,interrupt=False):
+    reg('CS',base>>4)
+    reg('SS',0x5000)
+    reg('AX',ax)
+    frame=pack('<HH',0x100,0x6000)+(b'\x02\x02' if interrupt else b'')
+    reg('ESP',0xabcd0100-len(frame))
+    u.mem_write(0x50100-len(frame),frame)
+    saved=[reg(n) for n in ['EBX','ECX','EDX','ESI','DS']]
+    run(base+addr,0x60100)
+    assert reg('SS')==0x5000 and reg('ESP')==0xabcd0100
+    if ax in (0,1,0xd7f0,0xd7f1):assert saved==[reg(n) for n in ['EBX','ECX','EDX','ESI','DS']]
+    return reg('AX')
+def inject(f,full=False):
+    reg('BX',1)
+    reg('CX',len(f))
+    reg('DS',0x6300)
+    invoke(receiver,0)
+    if full:
+        assert pointer('ES','DI')==0
+        return
+    assert reg('ES')==base>>4
+    u.mem_write(pointer('ES','DI'),f)
+    reg('DS',reg('ES'));reg('SI',reg('DI'))
+    invoke(receiver,1)
+def poll(start=False):
+    return invoke(mux,0xd7f0 if start else 0xd7f1,True)
+def ck(b):
+    if len(b)%2:b+=b'\0'
+    s=sum(unpack('!%dH'%(len(b)//2),b))
+    while s>>16:s=(s&65535)+(s>>16)
+    return s^65535
+def frame(proto,t):
+    h=pack('!BBHHHBBH',69,0,20+len(t),0,0,64,proto,0)+remote+ip
+    h=h[:10]+pack('!H',ck(h))+h[12:]
+    pos=16 if proto==6 else 6
+    c=ck(remote+ip+pack('!HH',proto,len(t))+t)
+    return mac+peer+b'\x08\0'+h+t[:pos]+pack('!H',c)+t[pos+2:]
+def tcp(seq,ack,flags,data=b''):
+    return frame(6,pack('!HHIIBBHHH',8023,port,seq,ack,80,flags,1460,0,0)+data)
+assert invoke(mux,0xd700,True)==0xd7ff and reg('SI')*16==size
+assert poll(True)==0
+assert out[-1][12:14]==b'\x08\x06'
+u.mem_write(0x46c,pack('<I',19))
+poll()
+assert len(out)==2 and out[0]==out[1]
+inject(mac+peer+bytes.fromhex('08060001080006040002')+peer+remote+mac+ip)
+poll()
+syn=out[-1]
+assert syn[47]==2
+port,_,seq=unpack('!HHI',syn[34:42])
+inject(tcp(900,seq+1,18))
+poll()
+assert out[-1][54:]==b'HEALTH\r\n'
+data=b'a'*1472
+udp=frame(17,pack('!HHHH',1234,8024,len(data)+8,0)+data)
+inject(udp[:-1]+b'b')
+inject(udp)
+inject(udp,True)
+before=len(out)
+poll()
+assert len(out)==before
+poll()
+assert out[-1][42:]==data
+inject(tcp(901,seq+9,24,HEALTH[:2]))
+fail=12
+poll()
+assert out[-1]==out[-2] and out[-1][47]==16
+inject(tcp(903,seq+9,24,HEALTH[2:]))
+poll()
+assert out[-1][47]==17
+inject(tcp(901+len(HEALTH),seq+10,17))
+assert poll()==1 and out[-1][47]==16
+# A different driver error must not trigger a second send.
+inject(tcp(901+len(HEALTH),seq+10,17))
+before=len(out)
+fail=5
+assert poll()==2 and len(out)==before+1
+print("PASS non-retryable ACK fault")
+for b in out:
+    if b[12:14]==b'\x08\0':
+        n=int.from_bytes(b[16:18],'big')
+        assert ck(b[14:34])==ck(b[26:34]+pack('!HH',b[23],n-20)+b[34:14+n])==0
+print('PASS presence, far returns, ARP retry, ring full, corrupt UDP, MTU echo, TCP split response, ACK retry and FIN')
+
+# Verify bounded failure with a silent peer, including BIOS midnight rollover.
+u.mem_write(0x46c,pack('<I',0x1800af))
+assert poll(True)==0
+for tick in [0,40,120,280,600]:
+    u.mem_write(0x46c,pack('<I',tick))
+    assert poll()==0
+u.mem_write(0x46c,pack('<I',1300))
+assert poll()==2
+print("PASS midnight and retry exhaustion")
+
+
+for invalid in [b"550 Denied\r\n", HEALTH.lower(), HEALTH+b"X",
+                HEALTH.replace(b"00000006",b"00000011"),
+                HEALTH[:-10]+b"FFFFFFFF\r\n"]:
+    assert poll(True)==0
+    inject(mac+peer+bytes.fromhex('08060001080006040002')+peer+remote+mac+ip)
+    poll()
+    port,_,seq=unpack('!HHI',out[-1][34:42])
+    inject(tcp(900,seq+1,18))
+    poll()
+    inject(tcp(901,seq+9,24,invalid))
+    assert poll()==2
+print("PASS RC8 denial, invalid syntax, oversize and out-of-range counters")
+
+def api(op,bx=0,cx=0):
+    reg('DS',0x6300)
+    reg('SI',0x100)
+    reg('BX',bx)
+    reg('CX',cx)
+    return invoke(mux,0xd700+op,True)
+
+def request(cap=1472,callback=0):
+    u.mem_write(0x63100,pack('<HHHH4sHHHHI',24,0,213,0,b'\0'*4,
+                            0x300,0x6300,cap,0,callback))
+def deliver(data):
+    inject(frame(17,pack('!HHHH',1234,213,len(data)+8,0)+data))
+    poll()
+
+assert api(1)==0 and reg('BX')&1
+assert api(2,0,1)==0 and reg('BX')==1
+assert api(2,0,1)==0xff0b
+assert api(2,0,2)==0
+assert api(4)==0 and reg('BX')==3
+request()
+assert api(0x10,1)==0
+handle=reg('CX')
+assert api(3,1)==0xff02
+assert api(0x13,2,handle)==0xff04
+deliver(b'first')
+deliver(b'second')
+deliver(b'dropped')
+request(2)
+assert api(0x13,1,handle)==0xff08 and u.mem_read(0x63112,2)==pack('<H',5)
+request()
+for data in [b'first',b'second']:
+    assert api(0x13,1,handle)==0
+    assert u.mem_read(0x63106,6)==pack('<H',1234)+remote
+    assert u.mem_read(0x63300,len(data))==data
+assert api(0x13,1,handle)==0xff06
+assert api(0x11,1,handle)==0
+# A real-mode far callback saves SS, attempts a forbidden close, dequeues
+# once, then attempts a second receive. Finish with RETF on the TSR stack.
+request(callback=0x64000100)
+assert api(0x10,1)==0
+new=reg('CX')
+assert new!=handle and api(0x13,1,handle)==0xff04
+u.mem_write(0x64100,bytes.fromhex(
+    '9c 60 1e b80063 8ed8 be0001 8cd0 a30002 '
+    'b811d7 cd2f a30202 b813d7 cd2f a30402 b813d7 cd2f a30602 '
+    '1f 61 9d cb'))
+u.mem_write(0x7010,b'\xcf')
+data=b'z'*1472
+inject(frame(17,pack('!HHHH',213,213,len(data)+8,0)+data))
+assert u.mem_read(0x63200,8)==bytes(8)
+invoke(idle,0x1234,True)
+assert u.mem_read(0x63200,8)==pack('<HHHH',base>>4,0xff02,0,0xff02)
+assert u.mem_read(0x63300,len(data))==data
+assert api(0x11,1,new)==0 and api(3,1)==0 and api(3,2)==0
+assert api(4)==0 and reg('BX')==0
+print("PASS registration, FIFO, overflow, stale handles, INT28 deferred RETF, single nested dequeue")
+
+assert api(2,0,1)==0
+request()
+assert api(0x10,1)==0
+handle=reg('CX')
+def send_udp(payload,addr=remote):
+    request(len(payload))
+    u.mem_write(0x63106,pack('<H',9876)+addr)
+    u.mem_write(0x63300,payload)
+    return api(0x12,1,handle)
+u.mem_write(0x46c,pack('<I',2000))
+before=len(out)
+assert send_udp(b'bad',bytes([255]*4))==0xff03
+assert send_udp(bytes(1473))==0xff03 and len(out)==before
+assert send_udp(b'unresolved')==0xff06
+assert out[-1][12:14]==b'\x08\x06'
+inject(mac+peer+bytes.fromhex('08060001080006040002')+peer+remote+mac+ip)
+invoke(idle,0x1234,True)
+for payload in [b'',b'odd',bytes(range(256))*5+bytes(192)]:
+    assert send_udp(payload)==0
+    b=out[-1]
+    assert b[:12]==peer+mac
+    assert b[34:40]==pack('!HHH',213,9876,len(payload)+8)
+    assert b[42:42+len(payload)]==payload
+    assert u.mem_read(0x63112,2)==pack('<H',len(payload))
+    assert ck(b[26:34]+pack('!HH',17,len(payload)+8)+b[34:42+len(payload)])==0
+before=len(out)
+fail=12
+assert send_udp(b'loss')==0xff0a and len(out)==before+1
+u.mem_write(0x46c,pack('<I',2540))
+assert send_udp(b'expired')==0xff06
+assert api(0x11,1,handle)==0 and api(3,1)==0
+print('PASS UDP send, MTU, peer filter, ARP miss/expiry, checksum and link error')
+
+def stream_request(n=256,wait=0):
+    u.mem_write(0x63100,pack('<HHHH4sHHHHI',24,wait,0,8022,remote,
+                            0x300,0x6300,n,0,0))
+def segment(seq,ack,flags,data=b'',window=256):
+    return frame(6,pack('!HHIIBBHHH',8022,port,seq&0xffffffff,ack,80,flags,window,0,0)+data)
+def connect_stream():
+    global port
+    stream_request()
+    assert api(0x20,2)==0xff06
+    inject(mac+peer+bytes.fromhex('08060001080006040002')+peer+remote+mac+ip)
+    assert api(0x20,2)==0xff06
+    port,dest,seq=unpack('!HHI',out[-1][34:42])
+    assert dest==8022 and out[-1][47]==2
+    inject(segment(0xfffffffe,seq+1,18,window=7))
+    assert api(0x20,2)==0 and out[-1][47]==16
+    return reg('CX'),seq+1
+assert api(2,0,2)==0
+assert api(2,0,1)==0
+request()
+assert api(0x10,1)==0
+udp_id=reg('CX')
+conn,seq=connect_stream()
+assert api(0x20,2)==0xff05 and api(3,2)==0xff02
+assert api(0x22,1,conn)==0xff04 and api(0x22,2,conn)==0xff06
+u.mem_write(0x63300,b'abcdefgh')
+assert api(0x21,2,conn)==0
+assert u.mem_read(0x63112,2)==pack('<H',7) and out[-1][54:]==b'abcdefg'
+assert api(0x21,2,conn)==0xff06
+inject(segment(0xffffffff,seq+3,16))
+assert api(0x22,2,conn)==0xff06 and out[-1][54:58]==b'defg'
+retry=out[-1]
+u.mem_write(0x46c,pack('<I',2560))
+assert api(0x22,2,conn)==0xff06 and out[-1]==retry
+deliver(b'parallel')
+request()
+assert api(0x13,1,udp_id)==0 and u.mem_read(0x63300,8)==b'parallel'
+stream_request(3)
+inject(segment(0xffffffff,seq+7,24,b'abcdef'))
+assert api(0x22,2,conn)==0 and u.mem_read(0x63300,3)==b'abc'
+inject(segment(0xffffffff,seq+7,24,b'abcdef'))
+assert api(0x22,2,conn)==0 and u.mem_read(0x63300,3)==b'def'
+assert api(0x22,2,conn)==0xff06
+assert api(0x23,2,conn)==0xff06 and out[-1][47]==17
+inject(segment(5,seq+8,17))
+assert api(0x23,2,conn)==0
+assert api(0x22,2,conn)==0xff04
+conn,seq=connect_stream()
+inject(segment(0xffffffff,seq,20))
+assert api(0x22,2,conn)==0xff09 and api(0x23,2,conn)==0xff09
+assert api(3,2)==0 and api(0x11,1,udp_id)==0 and api(3,1)==0
+print('PASS public TCP open, partial ACK, retry, short I/O, wrap, concurrent UDP, FIN and RST')
+
+def timeout(ticks):
+    u.mem_write(0x63102,pack('<H',ticks))
+def check_timeout(ticks):
+    assert u.mem_read(0x63102,2)==pack('<H',ticks)
+assert api(2,0,1)==0 and api(2,0,2)==0
+request()
+assert api(0x10,1)==0
+ud=reg('CX')
+timeout(32768)
+assert api(0x13,1,ud)==0xff03
+timeout(3)
+clock_step=1
+u.mem_write(0x46c,pack('<I',0x1800af))
+assert api(0x13,1,ud)==0xff07
+check_timeout(3)
+assert int.from_bytes(u.mem_read(0x46c,4),'little')==2
+inject(frame(17,pack('!HHHH',1234,213,11,0)+b'abc'))
+assert api(0x13,1,ud)==0 and u.mem_read(0x63300,3)==b'abc'
+check_timeout(3)
+stream_request(3,3)
+u.mem_write(0x46c,pack('<I',800))
+assert api(0x12,1,ud)==0xff07 and u.mem_read(0x63112,2)==bytes(2)
+inject(mac+peer+bytes.fromhex('08060001080006040002')+peer+remote+mac+ip)
+assert api(0x12,1,ud)==0 and out[-1][42:45]==b'abc'
+check_timeout(3)
+stream_request(wait=3)
+assert api(0x20,2)==0xff07
+check_timeout(3)
+clock_step=0
+conn,seq=connect_stream()
+clock_step=1
+stream_request(wait=4)
+assert api(0x22,2,conn)==0xff07
+check_timeout(4)
+inject(segment(0xffffffff,seq,24,b'new'))
+assert api(0x22,2,conn)==0 and u.mem_read(0x63300,3)==b'new'
+stream_request(3,4)
+assert api(0x21,2,conn)==0
+assert api(0x21,2,conn)==0xff07 and u.mem_read(0x63112,2)==bytes(2)
+check_timeout(4)
+assert api(0x23,2,conn)==0xff07
+assert api(0x22,2,conn)==0xff04 and api(3,2)==0
+clock_step=0
+request()
+timeout(5)
+assert api(0x13,1,ud)==0xff07
+check_timeout(5)
+assert api(0x11,1,ud)==0
+print("PASS UDP and TCP waits, success, midnight, frozen clock, timeout cleanup")
+# No DOS idle calls. Two game datagrams must be deferred to different ticks.
+request(callback=0x64000100)
+assert api(0x10,1)==0
+ud=reg('CX')
+u.mem_write(0x7020,b'\xcf')
+def game_tick():
+    reg('FS',0x1234)
+    assert invoke(tick_vector,0x4567,True)==0x4567 and reg('FS')==0x1234
+for msg in (b'one',b'two'):
+    inject(frame(17,pack('!HHHH',1234,213,11,0)+msg))
+before=len(out)
+game_tick()
+assert u.mem_read(0x63300,3)==b'one'
+game_tick()
+assert u.mem_read(0x63300,3)==b'one'
+u.mem_write(0x46c,pack('<I',5000))
+game_tick()
+assert u.mem_read(0x63300,3)==b'two'
+assert len(out)==before
+# Preserve foreground ARP while repeatedly recycling the other raw slot.
+inject(bytes([255])*6+peer+bytes.fromhex('08060001080006040001')+peer+remote+bytes(6)+ip)
+for t,msg in enumerate([b'aaa',b'bbb'],5001):
+    inject(frame(17,pack('!HHHH',1234,213,11,0)+msg))
+    u.mem_write(0x46c,pack('<I',t))
+    game_tick()
+    assert u.mem_read(0x63300,3)==msg and len(out)==before
+invoke(idle,0x1234,True)
+assert len(out)==before+1 and out[-1][20:22]==bytes([0,2])
+assert api(0x11,1,ud)==0 and api(3,1)==0
+print('PASS BIOS tick scheduling, same-tick suppression, chained return and RX-only delivery')
+
