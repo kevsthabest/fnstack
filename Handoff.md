@@ -37,6 +37,7 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Codex | 0.3d FreeDOS and QEMU availability check | agent/codex/phase0 | released |
 | 2026-12-16 | Codex | 0.3e registration and deferred UDP receive | agent/codex/phase0 | released |
 | 2026-12-16 | Codex | 0.3f nonblocking UDP send and peer resolution | agent/codex/phase0 | released |
+| 2026-12-16 | Luna | 0.3g QEMU/FreeDOS guest run (guest leg only; no hardware, no profile edits) | agent/fnstack/qemu-guest-run | claimed |
 
 ## Open items
 
