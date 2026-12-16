@@ -21,7 +21,17 @@ def intr(u,n,_):
     global mux,receiver,size,fail,exit_code
     a=reg('AX')
     if n==0x21:
-        if a==0x352f and 'mux' in globals():
+        if a==0x3d00:
+            assert bytes(u.mem_read(pointer('DS','DX'),11))==b'FNTEST.KEY\0'
+            reg('AX',5)
+            reg('EFLAGS',reg('EFLAGS')&~1)
+        elif a>>8==0x3f:
+            assert reg('BX')==5 and reg('CX')==33
+            u.mem_write(pointer('DS','DX'),dummy)
+            reg('AX',len(dummy))
+            reg('EFLAGS',reg('EFLAGS')&~1)
+        elif a>>8==0x3e:reg('EFLAGS',reg('EFLAGS')&~1)
+        elif a==0x352f and 'mux' in globals():
             reg('ES',base>>4);reg('BX',mux)
         elif a==0x352f:reg('ES',0x700);reg('BX',0)
         elif a>>8==0x4c:
@@ -49,7 +59,7 @@ def intr(u,n,_):
         u.mem_write(pointer('SS','SP'),frame)
         reg('CS',base>>4)
         reg('IP',mux)
-        if launching and a==0xd7f1 and out:
+        if launching and a==0xd7f1 and (out or '--rc8' in sys.argv):
             u.emu_stop()
     elif n==0x60:
         reg('EFLAGS',reg('EFLAGS')&~1)
@@ -127,6 +137,109 @@ def frame(proto,t):
 def tcp(seq,ack,flags,data=b''):
     return frame(6,pack('!HHIIBBHHH',8023,port,seq,ack,80,flags,1460,0,0)+data)
 
+if '--rc8' in sys.argv:
+    import subprocess
+    launching=True
+    guest=0x40000
+    dummy=b'0123456789abcdef'*2
+    denied='--denied' in sys.argv
+    saw_denial=False
+    clock_step=1
+    if denied:dummy=b'0'*32
+    for name in ('CS','DS','ES','SS'):reg(name,guest>>4)
+    reg('ESP',0xfffe)
+    u.mem_write(guest+256,Path('FNPROBE.COM').read_bytes())
+    with subprocess.Popen(['target/rc8.exe'],stdin=subprocess.PIPE,stdout=subprocess.PIPE) as server:
+        u.emu_start(guest+256,0,count=1000000)
+        for step in range(250):
+            if exit_code is not None:break
+            assert reg('CS')*16+reg('IP')==base+mux
+            for f in out or [b'']:
+                if f[12:14]==b'\x08\x06':
+                    packet=mac+peer+bytes.fromhex('08060001080006040002')+peer+remote+mac+ip
+                else:
+                    server.stdin.write(pack('<H',len(f))+f)
+                    server.stdin.flush()
+                    length=unpack('<H',server.stdout.read(2))[0]
+                    packet=server.stdout.read(length)
+                    if b'530 Authentication required' in packet:saw_denial=True
+                if packet:
+                    saved=u.context_save()
+                    inject(packet)
+                    u.context_restore(saved)
+            out.clear()
+            u.emu_start(base+mux,0,count=1000000)
+        server.stdin.close()
+        assert server.wait(3)==0
+    assert saw_denial==denied and exit_code==int(denied),(exit_code,messages,step)
+    if not denied:assert messages[-1]==HEALTH
+    assert invoke(mux,0xd704,True)==0 and reg('BX')==0
+    print('PASS RC8 TCP/Agent, synthetic DIAG', 'denied' if denied else 'accepted')
+    sys.exit(0)
+
+if '--probe' in sys.argv:
+    launching=True
+    guest=0x40000
+    dummy=b'0123456789abcdef'*2
+    mode=sys.argv[sys.argv.index('--probe')+1]
+    banner=b'220 AGENTD 1.0.0-rc.8 WiFi ready\r\n'
+    script=[(b'',banner),(b'AUTH test '+dummy+b'\r\n',b'200 Accepted\r\n'),
+            (b'PWD\r\n',b'200 C:\\FNETRC8\\DATA\\\r\n'),(b'HEALTH\r\n',HEALTH)]
+    if mode=='banner':script=[(b'',b'220 Wrong server\r\n')]
+    elif mode=='denied':script[1:]=[(script[1][0],b'530 Denied\r\n')]
+    elif mode=='root':script[2:]=[(b'PWD\r\n',b'200 Wrong\r\n')]
+    elif mode=='invalid':script[-1]=(b'HEALTH\r\n',HEALTH.replace(b'00000006',b'00000011'))
+    elif mode=='key':dummy=b'z'*32;script=script[:1]
+    else:assert mode=='ok'
+    for name in ('CS','DS','ES','SS'):reg(name,guest>>4)
+    reg('ESP',0xfffe)
+    u.mem_write(guest+256,Path('FNPROBE.COM').read_bytes())
+    u.emu_start(guest+256,0,count=1000000)
+    pending=b''
+    command=b''
+    closed=False
+    for _ in range(100):
+        if exit_code is not None:break
+        assert out,(hex(reg('IP')),messages)
+        packet=None
+        for f in out:
+            if f[12:14]==b'\x08\x06':
+                packet=mac+peer+bytes.fromhex('08060001080006040002')+peer+remote+mac+ip
+                continue
+            port,dest,seq=unpack('!HHI',f[34:42])
+            assert dest==8023
+            flags=f[47]
+            body=f[54:14+int.from_bytes(f[16:18],'big')]
+            if flags&2:
+                packet=tcp(900,seq+1,18)
+                remote_seq=901
+                continue
+            if flags&1:
+                assert not script and not pending and not command
+                packet=tcp(remote_seq,seq+1,17)
+                closed=True
+                continue
+            command+=body
+            if script and command==script[0][0]:
+                pending=script.pop(0)[1]
+                command=b''
+            if pending:
+                part,pending=pending[:11],pending[11:]
+                packet=tcp(remote_seq,seq+len(body),24,part)
+                remote_seq+=len(part)
+            elif body:packet=tcp(remote_seq,seq+len(body),16)
+        out.clear()
+        if packet:
+            saved=u.context_save()
+            inject(packet)
+            u.context_restore(saved)
+        u.emu_start(base+mux,0,count=1000000)
+    assert closed and exit_code==int(mode!='ok'),(mode,messages,exit_code)
+    if mode=='ok':assert messages[-1]==HEALTH
+    assert invoke(mux,0xd704,True)==0 and reg('BX')==0
+    print('PASS simulated RC8 probe',mode)
+    sys.exit(0)
+
 if '--launch' in sys.argv:
     # Run the transient copy from a different PSP. Pause before each poll
     # to feed the resident packet callback outside Unicorn's interrupt hook.
@@ -149,13 +262,13 @@ if '--launch' in sys.argv:
         inject(packet)
         u.context_restore(saved)
         u.emu_start(base+mux,0,count=500000)
-    for tail in (b'',b' '):
+    for tail in (b'',b' ',b'   '):
         launch(tail)
         assert exit_code==0 and messages[-1].startswith(b'FNSTACK spike resident')
-    for tail in (b'X',b' /X',b'X/T',b' /TX'):
+    for tail in (b'X',b' /X',b'X/T',b' /TX',b' /T X ',b' /T'+b' '*124):
         launch(tail)
         assert exit_code==1 and not out
-    launch(b' /T')
+    launch(b' /T ' if '--redirect' in sys.argv else b' /T')
     assert out[-1][12:14]==b'\x08\x06'
     deliver(mac+peer+bytes.fromhex('08060001080006040002')+peer+remote+mac+ip)
     port,dest,seq=unpack('!HHI',out[-1][34:42])

@@ -3,6 +3,19 @@
 .global _start,mac,local,peer,tx,result
 _start:
  cld
+ # FreeCOM leaves spaces before redirection. Bound reads to the PSP.
+ movzbw 0x80,%bx
+ cmpw $126,%bx
+ ja bad
+trim_tail:
+ testw %bx,%bx
+ jz trimmed
+ cmpb $32,0x80(%bx)
+ jne trimmed
+ decw %bx
+ jmp trim_tail
+trimmed:
+ movb %bl,0x80
  movw $0x352f,%ax
  int $0x21
  movw %bx,previous
@@ -20,7 +33,7 @@ _start:
  jne bad
  cmpw $0x0100,%dx
  jne bad
- callw bare_tail
+ cmpb $0,0x80
  je status
  cmpw $0x2003,0x80
  jne bad
@@ -58,15 +71,8 @@ bad:
  int $0x21
  movw $0x4c01,%ax
  int $0x21
-/* ZF for an empty PSP tail or FreeCOM's single ASCII space. */
-bare_tail:
- cmpb $0,0x80
- je 1f
- cmpw $0x2001,0x80
-1:
- retw
 install:
- callw bare_tail
+ cmpb $0,0x80
  jne bad
  movw $0x3560,%ax
  int $0x21

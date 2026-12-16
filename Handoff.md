@@ -7,7 +7,7 @@ before starting it; leave the result here when you stop.
 
 - Specs locked: FNSTACK v0.4 (SPEC.md), FNDRIVE v0.7, FNIPX v0.1 — all
   owner decisions ruled (see SPEC §8 / FNDRIVE §9).
-- Phase 0 through 0.3h. Public TCP, UDP, bounded waits and BIOS tick delivery passed scripted emulator checks. Guest and bench qualification pending.
+- Phase 0 through 0.3m. Direct guest PASS on 0.3k. RC8 host process PASS with synthetic DIAG. Live DOS verification pending.
 - Sibling repos: `kevsthabest/fndrive`, `kevsthabest/fnipx`. FerricNet
   itself lives in `kevsthabest/dynabook-agentd`; the drivers lineage is
   `kevsthabest/ferric-drivers`.
@@ -42,13 +42,13 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Codex | 0.3i COM launch regression in Unicorn | agent/codex/phase0 | released · 90ab133 |
 | 2026-12-16 | Luna | 0.3j FreeDOS guest via EXEC shim | agent/fnstack/qemu-guest-run | released · bf0a304 |
 | 2026-12-16 | Codex | 0.3k FreeCOM tail regression | agent/codex/phase0 | released |
-
-| 2026-12-16 | Codex | 0.3m redirected tail and RC8 HEALTH bench | agent/codex/phase0 | claimed |
+| 2026-12-16 | Luna | 0.3l direct FreeCOM | agent/fnstack/qemu-guest-run | released · 3a8cb96 |
+| 2026-12-16 | Codex | 0.3m redirected tail and RC8 HEALTH bench | agent/codex/phase0 | released |
 
 ## Open items
 
 - D7h reserved per contract. Verify on the target profile.
-- FreeDOS/QEMU passed with shim. Open for claim: direct FreeCOM rerun of 0.3k, authenticated independent server, actual game timing, Option 2 hardware and combined memory measurements.
+- Open for claim: live DOS RC8 server, redirected guest logging, actual game timing, Option 2 hardware and combined memory measurements.
 - Phase 0 go/no-go after measurement — owner's call on the report.
 
 ## Historical baseline at 35b1589, 2026-12-16
@@ -150,3 +150,23 @@ Unicorn observed 1,472 paragraphs (23,552 bytes), 1,024 bytes spare.
 Repeat the NE2000 run with this COM as FNBENCH.COM directly in FreeCOM,
 without launch.asm. Run FNBENCH.COM twice then FNBENCH.COM /T. Capture
 the image hash, console and both peer passes. Keep consumers on hold.
+
+### 0.3l guest retest and 0.3m authenticated bench
+
+[Direct guest evidence](https://github.com/kevsthabest/fnstack/tree/3a8cb96/tests/guest/evidence)
+confirms install, status, T-PASS and both peer passes without the shim
+on 0.3k. The new 0.3m COM trims trailing ASCII spaces within the PSP
+before dispatch. Redirected /T passed Unicorn. Guest retest pending.
+
+FNSTACK.COM SHA-256 011be68eed0ae279210d612c27261eb7f0464dea5207b8c8516e54cb708175fd
+(1,473 paragraphs requested, 23,568 bytes, standalone margin 1,008).
+FNPROBE.COM SHA-256 6d40b45c626258c871808b024ec670ab58ee55db8b709f8cecad50ec0341bdc1
+is transient. See README for configuration and test commands.
+
+Standard emulator, both launch paths, simulated fixture and six scripted
+probe cases passed. A separate host process built with RC8 TCP and Agent
+accepted AUTH, PWD and HEALTH with synthetic disk counters. Wrong key
+returned 530. In the denial trace the server stopped replying after
+its FIN was acknowledged. The client's bounded close released the slot.
+No live DOS DIAG, game, hardware or combined memory pass claimed.
+Keep consumers on hold.
