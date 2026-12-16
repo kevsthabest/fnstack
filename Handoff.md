@@ -337,10 +337,10 @@ Harness prep only — explicitly NOT timing evidence (QEMU's clock is
 not the target's). Purpose: prove the FNTIME procedure end to end so
 the hardware session spends no boot on harness faults. Guest: same
 QEMU/FreeDOS profile as 0.3j-0.3l, FNSTACK.COM 011be68e (0.3m build)
-as FNBENCH.COM, FNTIME.COM dacab7ee, image SHA-256
-32b1ae1a1585af50d1a4e9919ce5cad8e7e0b00f9832b23c01a45ca6aeec3c7a
-(first attempt's image; the passing run's image differs only in the
-WAIT2 pump program). Sender: tests/guest/trainpeer.py, a frame-level
+as FNBENCH.COM, FNTIME.COM dacab7ee. Passing run's guest image
+SHA-256 33aa9cc8d39e9a3b818c205de6752474ce294834d219054bb5321bd963b18aa9
+(the earlier zero-delivery attempts used 32b1ae1a…, identical except
+the WAIT pump program). Sender: tests/guest/trainpeer.py, a frame-level
 equivalent of timing_peer.py (600 FNT1 frames, 100 ms spacing, UDP
 8025 -> 8025), because this sandbox has no routed path into the guest.
 
