@@ -10,7 +10,7 @@ api:
 normal:
  cmpb $1,%al
  jne register_check
- movw $7,%bx
+ movw $15,%bx
  jmp success
 register_check:
  cmpb $4,%al
@@ -40,11 +40,20 @@ token:
  jz badhandle
  cmpb $3,%al
  jne open_check
+ cmpw %bx,%cs:stream_owner
+ je busy_error
  cmpw %bx,%cs:subscriber
  je busy_error
  xorw %bx,%cs:consumers
  jmp success
 open_check:
+ cmpb $0x12,%al
+ jb dispatch
+ cmpb $0,%cs:busy
+ je wait_check
+dispatch:
+ cmpb $0x20,%al
+ jae tcp_api
  cmpb $0x10,%al
  jne handle
  cmpw $0,%cs:subscriber
@@ -161,7 +170,10 @@ duplicate:
 # DOS idle is a deferred opportunity. Never call the consumer at packet IRQ time.
 idle:
  cmpw $0,%cs:subscriber
+ jne work_idle
+ cmpw $0,%cs:stream_owner
  je idle_chain
+work_idle:
  pushw %ax
  movw $0xd7f2,%ax
  int $0x2f

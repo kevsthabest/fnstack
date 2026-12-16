@@ -18,10 +18,12 @@ session code (`kevsthabest/dynabook-agentd`).
 
 ## Phase 0 bench prototype
 
-The resident prototype supports registration, status, a single UDP socket
-with nonblocking send and receive, and deferred notification on DOS idle.
-The TCP client remains a private bench operation. The public TCP API,
-nonzero timeouts and game-time scheduling remain open.
+The prototype supports registration, one UDP socket with deferred
+notification, and one TCP client stream with a 256-byte window. Both
+use the configured LAN peer. Foreground calls support bounded waits.
+INT 28h services idle work. The BIOS INT 1Ch hook only handles receive
+delivery and leaves PIT programming unchanged. Game compatibility and
+actual hardware memory usage still need measurement.
 See [the contract](docs/api-contract.md) and [RC8 comparison](docs/reuse-audit.md).
 
 Use Python 3.12, Unicorn 2.1.4 and Rust nightly-2026-11-20 with rust-src

@@ -5,7 +5,7 @@ installation response with a different signature is a collision. Fail
 installation. Other multiplex IDs chain to the prior handler. Verify D7h on
 the target boot before approving the allocation.
 
-The spike supports query, registration, status and one UDP socket with a two-entry FIFO and optional callback. Capabilities are 0007h. Only zero-timeout send and receive are implemented. A send with no current neighbor emits ARP and returns FF06h. Retry after servicing DOS idle. FNSTACK retains no send buffer on return. ARP expires after 540 approximate BIOS ticks. No IP broadcast or off-peer send is accepted. The configured peer is fixed. Local port 8024 is reserved. A matching
+The spike supports query, registration, status and one UDP socket with a two-entry FIFO and optional callback. One TCP stream can coexist with UDP. Capabilities are 000Fh. A nonblocking UDP send with no current neighbor requests ARP and returns FF06h. Retry after servicing DOS idle. FNSTACK retains no UDP send buffer on return. ARP expires after 540 approximate BIOS ticks. No IP broadcast or off-peer send is accepted. The configured peer is fixed. Local port 8024 is reserved. A matching
 query establishes presence. Consumers must check capabilities before use.
 All unspecified functions return FF01h. Preserve registers except outputs,
 including SS:ESP and segment registers. Caller flags survive IRET. No DOS
@@ -27,6 +27,17 @@ interrupts. No pointers retained except registered callback addresses.
 | 21 / 22 | TCP send / receive | BX token, CX handle, request buffer. Return byte count. Short transfers allowed. |
 | 23 | TCP close | BX token, CX handle, request timeout. Release on completion or timeout. |
 | F0 / F1 | private test start / poll | AX=0 pending, 1 complete, 2 failed. F0 resets the test. F1 services at most one queued frame. |
+
+### TCP progress
+
+The registered owner repeats connect with the same peer and port after
+FF06h until CX returns a handle on success. Only that owner may poll the
+pending open. A second stream is refused. Send copies up to 256 bytes
+and honors the peer window. Offset 18 reports bytes accepted, even if
+delivery still needs an ACK. Receive drains a fixed 256-byte window.
+Retry close on FF06h. A successful close or terminal close error retires
+the handle. Drain received bytes before closing. The private /T test
+cannot start while the public stream is allocated.
 
 ### Request layout and errors
 
@@ -54,7 +65,18 @@ FF0A link failure, FF0B duplicate. Synchronous waits service queued work
 and use a bounded poll count even if BIOS ticks stop. TCP send counts
 accepted bytes. A timeout never implicitly resubmits accepted data.
 
-### Deferred callbacks (required before consumer enablement)
+### Bounded foreground calls
+
+AL=12h, 13h and 20h–23h use the timeout word. Zero makes one attempt.
+Values 1–32767 wait inline until progress, an error, expiry, or 32,768
+attempts, whichever occurs first. The attempt limit can end a long wait
+early. Tick deltas account for BIOS midnight. The block is private to the
+caller during the call. The wrapper temporarily zeroes and restores the
+timeout. A timed-out connect or close releases the stream. A data timeout
+leaves the session open. Check offset 18 for short I/O on success.
+Callbacks must always pass zero and never enter a foreground wait.
+
+### Deferred callbacks
 
 The packet callback reserves and publishes frames only. Deferred service
 validates and copies UDP into per-socket FIFO storage. Drop newest on full,
@@ -66,4 +88,11 @@ ECB/ESR work, restores registers, segments, flags and stack, then RETF
 without arguments. No DOS, blocking, registration, close or recursion.
 All other nested calls except query return busy. The dispatcher restores
 the interrupted SS:ESP and flags. Remaining work waits for another pass.
-No private PIT programming. INT 28h calls the private D7F2h idle service when a socket is open. Each pass processes at most one raw frame and invokes at most one callback. DOS idle is not guaranteed during a game. Explicit bench polls also dispatch callbacks. Keep the bench and consumer tests separate.
+INT 28h and foreground service handle packet transmission. INT 1Ch
+chains to the previous handler and dispatches at most one UDP notification
+per observed BIOS tick on a callback socket. It never transmits frames,
+programs the PIT or replaces INT 08h. A queued foreground frame can be
+skipped to service UDP in the second raw slot. Two occupied foreground
+slots still need a foreground or DOS idle pass. If a game suppresses
+BIOS ticks or breaks the chain, timer delivery stalls until another
+service opportunity. Emulator tests do not establish real game latency.

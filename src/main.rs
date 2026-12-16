@@ -6,6 +6,8 @@ const MAX: usize = 1514;
 core::arch::global_asm!(
     include_str!("entry.S"),
     include_str!("udp.S"),
+    include_str!("tcp.S"),
+    include_str!("wait.S"),
     options(att_syntax)
 );
 #[panic_handler]
@@ -73,12 +75,13 @@ struct Client {
     remote: [u8; 6],
     neighbor: [u8; 6],
     learned: u32,
+    asked: Option<u32>,
     seq: u32,
     ack: u32,
     last: u32,
     retries: u8,
-    reply: [u8; HEALTH_LEN],
-    received: usize,
+    sent: u16,
+    public: bool,
     echo: bool,
     pending_ack: bool,
     port: u16,
@@ -89,17 +92,35 @@ static mut CLIENT: Client = Client {
     remote: [0; 6],
     neighbor: [0; 6],
     learned: 0,
+    asked: None,
     seq: 0,
     ack: 0,
     last: 0,
     retries: 0,
-    reply: [0; HEALTH_LEN],
-    received: 0,
+    sent: 0,
+    public: false,
     echo: false,
     pending_ack: false,
     port: 49151,
 };
+// Packed word layout shared with tcp.S. State 0 connecting, 1 open,
+// 2 peer EOF, 3 closed, 4 reset or retry exhaustion.
+#[repr(C)]
+struct Stream {
+    owner: u16,
+    dest: u16,
+    start: u16,
+    state: u16,
+    closing: u16,
+    update: u16,
+    room: u16,
+    flight: u16,
+    available: u16,
+    payload: [u8; 256],
+    inbox: [u8; 256],
+}
 extern "C" {
+    static mut stream: Stream;
     static mac: [u8; 6];
     static local: [u8; 4];
     static peer: [u8; 4];
@@ -116,12 +137,25 @@ extern "C" {
 #[no_mangle]
 unsafe extern "C" fn poll(op: u32, now: u32, p: *const u8, len: usize) -> usize {
     let c = &mut *core::ptr::addr_of_mut!(CLIENT);
-    if op == 1 {
+    let st = &mut *core::ptr::addr_of_mut!(stream);
+    if op == 1 || st.start != 0 {
+        st.start = 0;
+        c.public = st.owner != 0;
+        if !c.public {
+            st.dest = 8023;
+        }
+        st.state = 0;
+        st.closing = 0;
+        st.update = 0;
+        st.flight = 0;
+        st.available = 0;
+        st.room = 0;
+        c.sent = 0;
         c.phase = Phase::Arp;
         c.peer_fin = false;
         c.remote = [0; 6];
         c.retries = 0;
-        c.received = 0;
+
         c.echo = false;
         c.pending_ack = false;
         c.seq = now
@@ -141,6 +175,10 @@ unsafe extern "C" fn poll(op: u32, now: u32, p: *const u8, len: usize) -> usize 
         let o = &mut *core::ptr::addr_of_mut!(tx);
         if c.neighbor == [0; 6] || now.wrapping_sub(c.learned) >= 540 {
             result = 0xff06;
+            if c.asked.is_some_and(|last| now.wrapping_sub(last) < 19) {
+                return 0;
+            }
+            c.asked = Some(now);
             return arp_request(o, &mac, r);
         }
         let n = to_size as usize + 8;
@@ -162,13 +200,20 @@ unsafe extern "C" fn poll(op: u32, now: u32, p: *const u8, len: usize) -> usize 
     }
     let input = core::slice::from_raw_parts(p, len);
     let n = c.step(
-        op == 2,
+        st,
+        op == 4 || (op == 2 && st.owner == 0) || (c.public && st.owner == 0),
         now,
         input,
         &mac,
         r,
         &mut *core::ptr::addr_of_mut!(tx),
     );
+    if c.phase == Phase::Failed {
+        st.state = 4
+    }
+    if c.phase == Phase::Done && c.peer_fin {
+        st.state = 3
+    }
     result = match c.phase {
         Phase::Done if c.peer_fin && c.echo => 1,
         Phase::Failed => 2,
@@ -204,6 +249,7 @@ fn arp_request(o: &mut Frame, m: &[u8; 6], r: Route) -> usize {
 impl Client {
     fn step(
         &mut self,
+        st: &mut Stream,
         idle: bool,
         now: u32,
         f: &[u8],
@@ -224,6 +270,7 @@ impl Client {
             if f[21] == 2 && f[..6] == *m && f[32..38] == *m {
                 self.neighbor.copy_from_slice(&f[6..12]);
                 self.learned = now;
+                self.asked = None;
             }
             if f[21] == 1 && (f[..6] == *m || f[..6] == [255; 6]) {
                 o[..60].fill(0);
@@ -265,63 +312,89 @@ impl Client {
         }
         if self.remote != [0; 6] {
             if let Some((proto, t)) = receive(f, m, false, r) {
-                if proto == 17 && word(&t[2..]) == 8024 && word(t) != 0 {
+                if !self.public && proto == 17 && word(&t[2..]) == 8024 && word(t) != 0 {
                     o[34..34 + t.len()].copy_from_slice(t);
                     put(&mut o[34..], 8024);
                     put(&mut o[36..], word(t));
                     self.echo = true;
                     return route_frame(o, m, false, 17, t.len(), r);
                 }
-                if proto == 6 && word(t) == 8023 && word(&t[2..]) == self.port {
+                if proto == 6 && word(t) == st.dest && word(&t[2..]) == self.port {
                     let h = (t[12] >> 4) as usize * 4;
                     let flags = t[13];
                     let seq = long(&t[4..]);
                     let ack = long(&t[8..]);
-                    if h >= 20 && h <= t.len() && flags & 4 == 0 && flags & 16 != 0 {
-                        if self.phase == Syn
-                            && flags & 3 == 2
-                            && ack == self.seq.wrapping_add(1)
-                            && word(&t[14..]) >= REQUEST.len() as u16
+                    if h < 20 || h > t.len() {
+                        return 0;
+                    }
+                    if flags & 4 != 0 {
+                        if (self.phase == Syn && flags & 16 != 0 && ack == self.seq.wrapping_add(1))
+                            || (self.phase != Syn && seq == self.ack)
                         {
+                            self.phase = Failed;
+                        }
+                        return 0;
+                    }
+                    if flags & 16 != 0 {
+                        if self.phase == Syn && flags & 3 == 2 && ack == self.seq.wrapping_add(1) {
                             self.seq = ack;
                             self.ack = seq.wrapping_add(1);
                             self.phase = Data;
                             self.retries = 0;
-                        } else if self.phase == Data
-                            && flags & 2 == 0
-                            && ack == self.seq.wrapping_add(REQUEST.len() as u32)
-                        {
-                            if seq == self.ack {
-                                let payload = &t[h..];
-                                let end = self.received + payload.len();
-                                if end > HEALTH_LEN {
-                                    self.phase = Failed;
-                                    return 0;
-                                }
-                                self.reply[self.received..end].copy_from_slice(payload);
-                                if (end == HEALTH_LEN && !valid_health(&self.reply))
-                                    || (end < HEALTH_LEN && payload.contains(&b'\n'))
-                                {
-                                    self.phase = Failed;
-                                    return 0;
-                                }
-                                self.received += payload.len();
-                                self.ack = self.ack.wrapping_add(payload.len() as u32);
-                                if flags & 1 != 0 {
-                                    self.peer_fin = true;
-                                    self.ack = self.ack.wrapping_add(1);
-                                }
-                                if self.received == HEALTH_LEN {
-                                    self.phase = Fin;
+                            st.room = word(&t[14..]).min(256);
+                            st.state = 1;
+                            if self.public {
+                                self.pending_ack = true;
+                            } else {
+                                st.payload[..REQUEST.len()].copy_from_slice(REQUEST);
+                                st.flight = REQUEST.len() as u16;
+                            }
+                        } else if self.phase == Data && flags & 2 == 0 {
+                            let accepted = ack.wrapping_sub(self.seq);
+                            if seq != self.ack || accepted > self.sent as u32 {
+                                self.pending_ack = true;
+                            } else {
+                                st.room = word(&t[14..]).min(256);
+                                if accepted != 0 {
+                                    st.payload
+                                        .copy_within(accepted as usize..st.flight as usize, 0);
+                                    st.flight -= accepted as u16;
+                                    self.sent -= accepted as u16;
                                     self.seq = ack;
                                     self.retries = 0;
-                                } else if flags & 1 != 0 {
+                                }
+                                let payload = &t[h..];
+                                let pos = st.available as usize;
+                                let end = pos + payload.len();
+                                if !self.public && end > HEALTH_LEN {
                                     self.phase = Failed;
                                     return 0;
                                 }
-                            }
-                            if self.phase == Data && (t.len() > h || seq != self.ack) {
-                                self.pending_ack = true;
+                                if end <= 256 && !self.peer_fin {
+                                    st.inbox[pos..end].copy_from_slice(payload);
+                                    st.available = end as u16;
+                                    self.ack = self.ack.wrapping_add(payload.len() as u32);
+                                    if flags & 1 != 0 {
+                                        self.peer_fin = true;
+                                        self.ack = self.ack.wrapping_add(1);
+                                        st.state = 2;
+                                    }
+                                    if !self.public {
+                                        if end == HEALTH_LEN && st.flight == 0 {
+                                            if !valid_health(
+                                                st.inbox[..HEALTH_LEN].try_into().unwrap(),
+                                            ) {
+                                                self.phase = Failed;
+                                                return 0;
+                                            }
+                                            st.closing = 1;
+                                        } else if self.peer_fin || payload.contains(&b'\n') {
+                                            self.phase = Failed;
+                                            return 0;
+                                        }
+                                    }
+                                }
+                                self.pending_ack = !payload.is_empty() || flags & 1 != 0;
                             }
                         } else if self.phase == Fin
                             && flags & 3 == 1
@@ -356,6 +429,19 @@ impl Client {
                 }
             }
         }
+        if self.phase == Data {
+            if st.update != 0 {
+                self.pending_ack = true;
+                st.update = 0
+            }
+            if st.flight == 0 && st.closing != 0 {
+                self.phase = Fin;
+                self.retries = 0;
+                self.pending_ack = false;
+            } else if st.flight == 0 && !self.pending_ack {
+                return 0;
+            }
+        }
         let pure = self.pending_ack;
         self.pending_ack = false;
         if !pure {
@@ -378,9 +464,9 @@ impl Client {
         let t = &mut o[34..];
         t[..20].fill(0);
         put(t, self.port);
-        put(&mut t[2..], 8023);
+        put(&mut t[2..], st.dest);
         let skip = if pure && self.phase == Data {
-            REQUEST.len() as u32
+            self.sent as u32
         } else if pure && self.phase == Fin {
             1
         } else {
@@ -389,7 +475,7 @@ impl Client {
         write32(&mut t[4..], self.seq.wrapping_add(skip));
         write32(&mut t[8..], self.ack);
         t[12] = 80;
-        put(&mut t[14..], 1460);
+        put(&mut t[14..], 256 - st.available);
         let mut n = 20;
         t[13] = if pure {
             16
@@ -397,8 +483,9 @@ impl Client {
             match self.phase {
                 Syn => 2,
                 Data => {
-                    n += REQUEST.len();
-                    t[20..n].copy_from_slice(REQUEST);
+                    self.sent = st.flight;
+                    n += self.sent as usize;
+                    t[20..n].copy_from_slice(&st.payload[..self.sent as usize]);
                     24
                 }
                 Fin => 17,
