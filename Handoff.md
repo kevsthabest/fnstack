@@ -48,7 +48,7 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Codex | 0.3o independent FreeDOS pair runner | agent/codex/phase0 | released |
 | 2026-12-16 | Luna | 0.3p independent FreeDOS pair | agent/fnstack/qemu-guest-run | released · d00c3c5 |
 | 2026-12-16 | Codex | 0.3q RC8 startup and guest evidence | agent/codex/phase0 | released |
-| 2026-12-16 | Luna | 0.3r FNTIME harness QEMU dry run (prep only, not timing evidence) | agent/fnstack/qemu-guest-run | claimed |
+| 2026-12-16 | Luna | 0.3r FNTIME harness QEMU dry run (prep only, not timing evidence) | agent/fnstack/qemu-guest-run | released |
 
 ## Open items
 
@@ -330,3 +330,38 @@ All five offline tests and media readback passed. No new local QEMU run.
 Next: [idle control and active game trial](docs/phase0-bench.md#fntime).
 Keep FNTIME out of production memory captures. Option 2 hardware and
 combined S6CHECK /M remain open. Keep consumers on hold.
+
+### 0.3r FNTIME harness QEMU dry run (Luna seat)
+
+Harness prep only — explicitly NOT timing evidence (QEMU's clock is
+not the target's). Purpose: prove the FNTIME procedure end to end so
+the hardware session spends no boot on harness faults. Guest: same
+QEMU/FreeDOS profile as 0.3j-0.3l, FNSTACK.COM 011be68e (0.3m build)
+as FNBENCH.COM, FNTIME.COM dacab7ee, image SHA-256
+32b1ae1a1585af50d1a4e9919ce5cad8e7e0b00f9832b23c01a45ca6aeec3c7a
+(first attempt's image; the passing run's image differs only in the
+WAIT2 pump program). Sender: tests/guest/trainpeer.py, a frame-level
+equivalent of timing_peer.py (600 FNT1 frames, 100 ms spacing, UDP
+8025 -> 8025), because this sandbox has no routed path into the guest.
+
+- Guest log (tests/guest/evidence/guest-0.3r.log): install line, then
+  the pre-train FNT1 report all zeros (monitor resident, clean slate),
+  then after the train: FNT1 00000258 00000001 00000258 00000000
+  00000000 00000000 001552D6 0015571D 00000002 00000000 — total 600,
+  first 1, highest 600, skipped 0, late 0, invalid 0, peak gap 2
+  ticks, same_tick 0. The full train was delivered and dequeued by
+  the tick-driven callback while the guest pumped DOS idle (WAIT2:
+  INT 28h + the D7F1 poll service).
+- Sender log (tests/guest/evidence/trainpeer-0.3r.log): 600 frames
+  in 60.156 s.
+- Dry-run fault found and fixed in MY harness, not the stack: the
+  first trainpeer sent raw ethernet frames on QEMU's stream socket
+  netdev, which frames each packet with a 4-byte big-endian length
+  prefix (vpeer.py does this; trainpeer initially did not), so the
+  guest received nothing and FNT1 stayed zero. With the prefix added
+  the identical guest image took the full train cleanly. Also noted:
+  FNSTACK's receive() accepts a zero UDP checksum, matching the wire
+  rules in src/wire.rs.
+- Hardware procedure is unchanged and still pending the owner's go:
+  idle control at the DOS prompt, then the active DOOM run, per
+  docs/phase0-bench.md. Exclude FNTIME from S6CHECK measurements.
