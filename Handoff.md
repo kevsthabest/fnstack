@@ -49,7 +49,7 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Luna | 0.3p independent FreeDOS pair | agent/fnstack/qemu-guest-run | released · d00c3c5 |
 | 2026-12-16 | Codex | 0.3q RC8 startup and guest evidence | agent/codex/phase0 | released |
 | 2026-12-16 | Luna | 0.3r FNTIME harness QEMU dry run (prep only, not timing evidence) | agent/fnstack/qemu-guest-run | released |
-| 2026-12-16 | Luna | 0.3s DynaBook hardware timing runs (owner at the machine, this seat sending and recording) | agent/fnstack/qemu-guest-run | claimed |
+| 2026-12-16 | Luna | 0.3s DynaBook hardware timing runs (owner at the machine, this seat sending and recording) | agent/fnstack/qemu-guest-run | released |
 
 ## Open items
 
@@ -366,3 +366,54 @@ equivalent of timing_peer.py (600 FNT1 frames, 100 ms spacing, UDP
 - Hardware procedure is unchanged and still pending the owner's go:
   idle control at the DOS prompt, then the active DOOM run, per
   docs/phase0-bench.md. Exclude FNTIME from S6CHECK measurements.
+
+### 0.3s DynaBook hardware timing runs (owner at the machine, Luna seat sending/recording)
+
+Hardware timing evidence, 2026-12-16, DynaBook Option 6 profile
+(owner's substitution: Option 2 has no networking by default; Option 6
+is the connected standalone profile — ATHPKT at INT 60h, no resident
+IP stack competing). Kit staged via AGENTD to C:\FNTEST, hash-verified
+both directions: FNBENCH.COM configured PACKETINT 0x60 / IPADDR
+192.168.2.60 / peer 192.168.2.148, SHA-256
+e18aa583c0ece441a0e1bebe040b9dcc69451af9c3ff1ad5edd92fd2f4a1d528;
+FNTIME.COM dacab7ee2764dfed1ad8d71aee26ead47607c47dd663407149471aa2ec61264d.
+Sender: timing_peer.py on the host PC (192.168.2.148), 600 FNT1 frames
+at 100 ms to 192.168.2.60:8025, one train per boot. Install on
+hardware printed "FNSTACK spike installed." with no INT60 conflict.
+
+- Idle control (boot 1, DOS prompt): FNT1 total 563, first 39,
+  highest 600, skipped 0, late 1, invalid 0, start/last not captured,
+  peak 4 ticks, same_tick 7. 562 unique deliveries; the missing 38
+  are exactly sequences 1-38, lost while the host resolved ARP for
+  the static address. Zero holes after resolution. Sender completion
+  is proven by highest=600 (the sender's own log was lost to an SSH
+  drop; later senders ran detached with logs).
+- Boot 2 (contaminated, not a control): three trains. Trains 2-3
+  delivered zero — the host had no neighbor entry for 192.168.2.60
+  (dynamic ARP went unanswered at the quiet prompt; a first static
+  entry landed on the wrong interface). After a permanent netsh
+  neighbor entry (192.168.2.60 -> the DynaBook Wi-Fi MAC
+  00:13:46:d7:84:8a, state Permanent), train 4 delivered 11 frames,
+  sequences 73-83 only, peak 3 ticks: a single ~1 s window, attributed
+  to Wi-Fi power-save doze after minutes of host-side delay. Sender
+  summaries: 600 in 60.234 s / 60.218 s / 60.250 s, longest host
+  intervals 0.110-0.125 s.
+- DOOM run (boot 3, DOOM shareware, Knee-Deep in the Dead,
+  single-player from C:\GAMES\DOOM, THROTTLE 0 per brief; sound
+  settings not recorded): FNT1 00000259 00000001 00000258 00000000
+  00000001 00000000 0011D7E9 0011DC9E 00000003 00000000 — total 601
+  (600 unique + 1 duplicate), first 1, highest 600, skipped 0,
+  invalid 0, delivery span 1,205 ticks (~66 s), peak gap 3 ticks,
+  same_tick 0. Sender: 600 in 60.234 s, longest host interval
+  0.110 s (train5.log on the host PC).
+- Verdict: under active gameplay the tick-driven callback kept up
+  completely — no starvation, worst delivery gap ~2 frame intervals,
+  at least as clean as the idle control. The game timing leg PASSES
+  on hardware. Operational lessons for later runs: plant a permanent
+  host neighbor entry before any train (dynamic ARP at an idle DOS
+  prompt is unreliable), and expect Wi-Fi power-save to gate delivery
+  at a long-idle prompt.
+- Remaining Phase 0 items: combined S6CHECK /M footprint, and the
+  go/no-go (owner's call). Whether an Option 2-specific hardware
+  qualification is still wanted after the Option 6 substitution is
+  also the owner's call.
