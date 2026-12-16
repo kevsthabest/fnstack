@@ -7,6 +7,7 @@ core::arch::global_asm!(
     include_str!("entry.S"),
     include_str!("udp.S"),
     include_str!("tcp.S"),
+    include_str!("wait.S"),
     options(att_syntax)
 );
 #[panic_handler]
@@ -74,6 +75,7 @@ struct Client {
     remote: [u8; 6],
     neighbor: [u8; 6],
     learned: u32,
+    asked: Option<u32>,
     seq: u32,
     ack: u32,
     last: u32,
@@ -90,6 +92,7 @@ static mut CLIENT: Client = Client {
     remote: [0; 6],
     neighbor: [0; 6],
     learned: 0,
+    asked: None,
     seq: 0,
     ack: 0,
     last: 0,
@@ -172,6 +175,10 @@ unsafe extern "C" fn poll(op: u32, now: u32, p: *const u8, len: usize) -> usize 
         let o = &mut *core::ptr::addr_of_mut!(tx);
         if c.neighbor == [0; 6] || now.wrapping_sub(c.learned) >= 540 {
             result = 0xff06;
+            if c.asked.is_some_and(|last| now.wrapping_sub(last) < 19) {
+                return 0;
+            }
+            c.asked = Some(now);
             return arp_request(o, &mac, r);
         }
         let n = to_size as usize + 8;
@@ -194,7 +201,7 @@ unsafe extern "C" fn poll(op: u32, now: u32, p: *const u8, len: usize) -> usize 
     let input = core::slice::from_raw_parts(p, len);
     let n = c.step(
         st,
-        (op == 2 && st.owner == 0) || (c.public && st.owner == 0),
+        op == 4 || (op == 2 && st.owner == 0) || (c.public && st.owner == 0),
         now,
         input,
         &mac,
@@ -263,6 +270,7 @@ impl Client {
             if f[21] == 2 && f[..6] == *m && f[32..38] == *m {
                 self.neighbor.copy_from_slice(&f[6..12]);
                 self.learned = now;
+                self.asked = None;
             }
             if f[21] == 1 && (f[..6] == *m || f[..6] == [255; 6]) {
                 o[..60].fill(0);

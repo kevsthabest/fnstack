@@ -7,7 +7,7 @@ before starting it; leave the result here when you stop.
 
 - Specs locked: FNSTACK v0.4 (SPEC.md), FNDRIVE v0.7, FNIPX v0.1 — all
   owner decisions ruled (see SPEC §8 / FNDRIVE §9).
-- Phase 0 through 0.3f. RC8 framing, registration and one nonblocking UDP socket pass in Unicorn. See the latest evidence below. Guest and bench qualification pending.
+- Phase 0 through 0.3h. Public TCP, UDP, bounded waits and BIOS tick delivery passed scripted emulator checks. Guest and bench qualification pending.
 - Sibling repos: `kevsthabest/fndrive`, `kevsthabest/fnipx`. FerricNet
   itself lives in `kevsthabest/dynabook-agentd`; the drivers lineage is
   `kevsthabest/ferric-drivers`.
@@ -38,12 +38,12 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Codex | 0.3e registration and deferred UDP receive | agent/codex/phase0 | released |
 | 2026-12-16 | Codex | 0.3f nonblocking UDP send and peer resolution | agent/codex/phase0 | released |
 | 2026-12-16 | Codex | 0.3g public TCP client API | agent/codex/phase0 | released |
-| 2026-12-16 | Codex | 0.3h bounded waits and game-time delivery | agent/codex/phase0 | active |
+| 2026-12-16 | Codex | 0.3h bounded waits and game-time delivery | agent/codex/phase0 | released |
 
 ## Open items
 
 - D7h reserved per contract. Verify on the target profile.
-- Open for claim: guest QEMU run, authenticated server exchange, general TCP API, nonzero timeouts and game-time callback scheduling.
+- Open for claim: FreeDOS/QEMU, authenticated independent server, actual game timing, Option 2 hardware and combined memory measurements. No active claims.
 - Phase 0 go/no-go after measurement — owner's call on the report.
 
 ## Historical baseline at 35b1589, 2026-12-16
@@ -109,3 +109,10 @@ profile edits or hardware tests.
 ### 0.3g public TCP client API
 
 Unicorn executed INT 2Fh D720–D723 against a scripted peer on port 8022. PASS short send, partial ACK and suffix retransmission, duplicate data, sequence wrap, partial receive, UDP in parallel, FIN, stale handle and reset. Bench HEALTH still passed. One 256-byte window each way. 1,440 paragraphs. SHA-256 3aa4f600c80f49815bca596788e23ddfca8b3026579c57316c1947d92b31ddbd. Zero-timeout calls at this checkpoint.
+
+### 0.3h bounded waits and game-time delivery
+
+cargo fmt --check, python build.py, python tests/emulate.py and python tests/fixture.py passed. Simulated sockets. Covered send and receive waits, connect and close cleanup, midnight, frozen clock fallback, unchanged tick suppression, chained INT 1Ch return, UDP behind queued ARP, zero timer TX and normal idle ARP reply. No private PIT programming. Delivery requires the BIOS chain to advance or another service opportunity. No actual game pass claimed.
+
+FNSTACK.COM 19,177 bytes, SHA-256 d631328591f9ac913e183f685e78a96fc04ac395c2056cd79d880a8ae16a6ba9.
+Unicorn observed 1,471 paragraphs (23,536 bytes), leaving 1,040 bytes against the 24 KiB standalone target. Combined gate remains HOLD. Hardware, boot profiles and consumers unchanged.

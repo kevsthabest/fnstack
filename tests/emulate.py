@@ -14,7 +14,7 @@ def reg(name,value=None):
     if value is None:return u.reg_read(i)
     u.reg_write(i,value)
 def run(start,stop):
-    u.emu_start(start,stop,count=500000)
+    u.emu_start(start,stop,count=30000000)
     assert reg('CS')*16+reg('IP')==stop,(hex(reg('IP')),hex(reg('SP')))
 def pointer(seg,off):return reg(seg)*16+reg(off)
 def intr(u,n,_):
@@ -22,6 +22,8 @@ def intr(u,n,_):
     a=reg('AX')
     if n==0x21:
         if a==0x352f:reg('ES',0x700);reg('BX',0)
+        elif a==0x351c:reg('ES',0x700);reg('BX',0x20)
+        elif a==0x251c:globals()['tick_vector']=reg('DX')
         elif a==0x3528:reg('ES',0x700);reg('BX',0x10)
         elif a==0x2528:globals()['idle']=reg('DX')
         elif a==0x3560:reg('ES',0x800);reg('BX',0)
@@ -32,6 +34,9 @@ def intr(u,n,_):
         elif a>>8!=9:raise AssertionError(hex(a))
     elif n==0x2f and a==0xd700:pass
     elif n==0x2f:
+        if clock_step and a in (0xd7f1,0xd7f2):
+            now=int.from_bytes(u.mem_read(0x46c,4),'little')
+            u.mem_write(0x46c,pack('<I',(now+clock_step)%0x1800b0))
         frame=pack('<HHH',reg('IP'),reg('CS'),reg('FLAGS'))
         reg('SP',reg('SP')-6)
         u.mem_write(pointer('SS','SP'),frame)
@@ -56,6 +61,7 @@ peer=bytes.fromhex('020000000001')
 ip=bytes([192,0,2,2])
 remote=bytes([192,0,2,1])
 out=[]
+clock_step=0
 fail=False
 u.hook_add(UC_HOOK_INTR,intr)
 u.mem_write(0x8003,b'PKT DRVR')
@@ -315,3 +321,84 @@ inject(segment(0xffffffff,seq,20))
 assert api(0x22,2,conn)==0xff09 and api(0x23,2,conn)==0xff09
 assert api(3,2)==0 and api(0x11,1,udp_id)==0 and api(3,1)==0
 print('PASS public TCP open, partial ACK, retry, short I/O, wrap, concurrent UDP, FIN and RST')
+
+def timeout(ticks):
+    u.mem_write(0x63102,pack('<H',ticks))
+def check_timeout(ticks):
+    assert u.mem_read(0x63102,2)==pack('<H',ticks)
+assert api(2,0,1)==0 and api(2,0,2)==0
+request()
+assert api(0x10,1)==0
+ud=reg('CX')
+timeout(32768)
+assert api(0x13,1,ud)==0xff03
+timeout(3)
+clock_step=1
+u.mem_write(0x46c,pack('<I',0x1800af))
+assert api(0x13,1,ud)==0xff07
+check_timeout(3)
+assert int.from_bytes(u.mem_read(0x46c,4),'little')==2
+inject(frame(17,pack('!HHHH',1234,213,11,0)+b'abc'))
+assert api(0x13,1,ud)==0 and u.mem_read(0x63300,3)==b'abc'
+check_timeout(3)
+stream_request(3,3)
+u.mem_write(0x46c,pack('<I',800))
+assert api(0x12,1,ud)==0xff07 and u.mem_read(0x63112,2)==bytes(2)
+inject(mac+peer+bytes.fromhex('08060001080006040002')+peer+remote+mac+ip)
+assert api(0x12,1,ud)==0 and out[-1][42:45]==b'abc'
+check_timeout(3)
+stream_request(wait=3)
+assert api(0x20,2)==0xff07
+check_timeout(3)
+clock_step=0
+conn,seq=connect_stream()
+clock_step=1
+stream_request(wait=4)
+assert api(0x22,2,conn)==0xff07
+check_timeout(4)
+inject(segment(0xffffffff,seq,24,b'new'))
+assert api(0x22,2,conn)==0 and u.mem_read(0x63300,3)==b'new'
+stream_request(3,4)
+assert api(0x21,2,conn)==0
+assert api(0x21,2,conn)==0xff07 and u.mem_read(0x63112,2)==bytes(2)
+check_timeout(4)
+assert api(0x23,2,conn)==0xff07
+assert api(0x22,2,conn)==0xff04 and api(3,2)==0
+clock_step=0
+request()
+timeout(5)
+assert api(0x13,1,ud)==0xff07
+check_timeout(5)
+assert api(0x11,1,ud)==0
+print("PASS UDP and TCP waits, success, midnight, frozen clock, timeout cleanup")
+# No DOS idle calls. Two game datagrams must be deferred to different ticks.
+request(callback=0x64000100)
+assert api(0x10,1)==0
+ud=reg('CX')
+u.mem_write(0x7020,b'\xcf')
+def game_tick():
+    reg('FS',0x1234)
+    assert invoke(tick_vector,0x4567,True)==0x4567 and reg('FS')==0x1234
+for msg in (b'one',b'two'):
+    inject(frame(17,pack('!HHHH',1234,213,11,0)+msg))
+before=len(out)
+game_tick()
+assert u.mem_read(0x63300,3)==b'one'
+game_tick()
+assert u.mem_read(0x63300,3)==b'one'
+u.mem_write(0x46c,pack('<I',5000))
+game_tick()
+assert u.mem_read(0x63300,3)==b'two'
+assert len(out)==before
+# Preserve foreground ARP while repeatedly recycling the other raw slot.
+inject(bytes([255])*6+peer+bytes.fromhex('08060001080006040001')+peer+remote+bytes(6)+ip)
+for t,msg in enumerate([b'aaa',b'bbb'],5001):
+    inject(frame(17,pack('!HHHH',1234,213,11,0)+msg))
+    u.mem_write(0x46c,pack('<I',t))
+    game_tick()
+    assert u.mem_read(0x63300,3)==msg and len(out)==before
+invoke(idle,0x1234,True)
+assert len(out)==before+1 and out[-1][20:22]==bytes([0,2])
+assert api(0x11,1,ud)==0 and api(3,1)==0
+print('PASS BIOS tick scheduling, same-tick suppression, chained return and RX-only delivery')
+

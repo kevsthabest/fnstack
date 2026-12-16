@@ -47,6 +47,11 @@ token:
  xorw %bx,%cs:consumers
  jmp success
 open_check:
+ cmpb $0x12,%al
+ jb dispatch
+ cmpb $0,%cs:busy
+ je wait_check
+dispatch:
  cmpb $0x20,%al
  jae tcp_api
  cmpb $0x10,%al

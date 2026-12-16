@@ -114,6 +114,17 @@ hook:
  movw $0x2528,%ax
  int $0x21
 no_idle:
+ movw $0x351c,%ax
+ int $0x21
+ movw %bx,oldtick
+ movw %es,oldtick+2
+ movw %es,%ax
+ orw %bx,%ax
+ jz no_tick
+ movw $tick,%dx
+ movw $0x251c,%ax
+ int $0x21
+no_tick:
  movw $mux,%dx
  movw $0x252f,%ax
  int $0x21
@@ -242,6 +253,11 @@ switch:
  xorl %ecx,%ecx
  jmp slot
 not_send:
+ cmpb $0xf3,%al
+ jne check_idle
+ movb $4,%al
+ jmp selected
+check_idle:
  cmpb $0xf2,%al
  jne foreground
  movb $2,%al
@@ -252,12 +268,45 @@ foreground:
 selected:
  movzbl %al,%eax
  movzwl head,%esi
+ movw %si,retire
  movzwl sizes(%si),%ecx
  movl $rx,%edi
  testw %si,%si
  jz slot
  addl $1514,%edi
 slot:
+ # Timer work is RX-only. Leave TCP and ARP for foreground or idle.
+ cmpb $4,%al
+ jne process
+ cmpw $34,%cx
+ jb process
+ cmpw $8,12(%di)
+ jne look_ahead
+ cmpb $17,23(%di)
+ je process
+ cmpw $0,stream_owner
+ je process
+look_ahead:
+ # A foreground frame can occupy the head during a game. The other
+ # published slot may still supply UDP without reordering the stream.
+ xorw $2,%si
+ movzwl sizes(%si),%ecx
+ cmpw $34,%cx
+ jb notify_only
+ movl $rx,%edi
+ testw %si,%si
+ jz inspect_next
+ addl $1514,%edi
+inspect_next:
+ cmpw $8,12(%di)
+ jne notify_only
+ cmpb $17,23(%di)
+ jne notify_only
+ movw %si,retire
+ jmp process
+notify_only:
+ jmp return
+process:
  movw $0x40,%dx
  movw %dx,%fs
  pushl %ecx
@@ -271,9 +320,17 @@ slot:
  popl %ecx
  testl %ecx,%ecx
  je send
- movw head,%si
+ cli
+ movw retire,%si
  movw $0,sizes(%si)
+ cmpw head,%si
+ je retire_head
+ movw %si,tail
+ jmp retired
+retire_head:
  xorw $2,head
+retired:
+ sti
 send:
  testw %ax,%ax
  jz return
@@ -339,6 +396,8 @@ finish_call:
 restore_call:
  lssl %cs:sp0,%esp
  movb $0,%cs:busy
+ cmpb $0,%cs:ticking
+ jne back_tick
  iretw
 
 # Single producer reserves a slot. Completion publishes the length last.
@@ -447,6 +506,7 @@ owner: .word 0
 reserved: .word 0
 target: .word 0
 head: .word 0
+retire: .word 0
 tail: .word 0
 sizes: .long 0
 result: .word 0
