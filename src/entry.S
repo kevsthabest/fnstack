@@ -207,6 +207,8 @@ switch:
  pushw %es
  pushw %fs
  pushw %gs
+ pushw %ds
+ popw %fs
  pushw %cs
  popw %ds
  pushw %cs
@@ -214,6 +216,24 @@ switch:
  cld
  sti
  subw $8,%sp
+ cmpb $0x12,%al
+ jne not_send
+ movb $1,sending
+ movw %fs:6(%si),%dx
+ movw %dx,to_port
+ movw %fs:16(%si),%cx
+ movw %cx,to_size
+ ldsw %fs:12(%si),%si
+ movw $tx+42,%di
+ rep movsb
+ pushw %cs
+ popw %ds
+ # A transmit call never retires an unrelated RX frame.
+ movl $3,%eax
+ movl $rx,%edi
+ xorl %ecx,%ecx
+ jmp slot
+not_send:
  cmpb $0xf2,%al
  jne foreground
  movb $2,%al
@@ -283,8 +303,14 @@ resend:
  jmp resend
 failed:
  movw $2,result
+ cmpb $0,sending
+ je return
+ movw $0xff0a,result
 return:
+ cmpb $0,sending
+ jne finish_call
  callw notify
+finish_call:
  cli
  movb $0,retry
  addw $8,%sp
@@ -294,6 +320,15 @@ return:
  popw %ds
  popal
  movw %cs:result,%ax
+ cmpb $0,%cs:sending
+ je restore_call
+ movb $0,%cs:sending
+ testw %ax,%ax
+ jnz restore_call
+ movw %cs:to_size,%ax
+ movw %ax,18(%si)
+ xorw %ax,%ax
+restore_call:
  lssl %cs:sp0,%esp
  movb $0,%cs:busy
  iretw

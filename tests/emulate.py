@@ -230,3 +230,36 @@ assert u.mem_read(0x63300,len(data))==data
 assert api(0x11,1,new)==0 and api(3,1)==0 and api(3,2)==0
 assert api(4)==0 and reg('BX')==0
 print("PASS registration, FIFO, overflow, stale handles, INT28 deferred RETF, single nested dequeue")
+
+assert api(2,0,1)==0
+request()
+assert api(0x10,1)==0
+handle=reg('CX')
+def send_udp(payload,addr=remote):
+    request(len(payload))
+    u.mem_write(0x63106,pack('<H',9876)+addr)
+    u.mem_write(0x63300,payload)
+    return api(0x12,1,handle)
+u.mem_write(0x46c,pack('<I',2000))
+before=len(out)
+assert send_udp(b'bad',bytes([255]*4))==0xff03
+assert send_udp(bytes(1473))==0xff03 and len(out)==before
+assert send_udp(b'unresolved')==0xff06
+assert out[-1][12:14]==b'\x08\x06'
+inject(mac+peer+bytes.fromhex('08060001080006040002')+peer+remote+mac+ip)
+invoke(idle,0x1234,True)
+for payload in [b'',b'odd',bytes(range(256))*5+bytes(192)]:
+    assert send_udp(payload)==0
+    b=out[-1]
+    assert b[:12]==peer+mac
+    assert b[34:40]==pack('!HHH',213,9876,len(payload)+8)
+    assert b[42:42+len(payload)]==payload
+    assert u.mem_read(0x63112,2)==pack('<H',len(payload))
+    assert ck(b[26:34]+pack('!HH',17,len(payload)+8)+b[34:42+len(payload)])==0
+before=len(out)
+fail=12
+assert send_udp(b'loss')==0xff0a and len(out)==before+1
+u.mem_write(0x46c,pack('<I',2540))
+assert send_udp(b'expired')==0xff06
+assert api(0x11,1,handle)==0 and api(3,1)==0
+print('PASS UDP send, MTU, peer filter, ARP miss/expiry, checksum and link error')

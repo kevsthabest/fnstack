@@ -71,6 +71,8 @@ struct Client {
     phase: Phase,
     peer_fin: bool,
     remote: [u8; 6],
+    neighbor: [u8; 6],
+    learned: u32,
     seq: u32,
     ack: u32,
     last: u32,
@@ -85,6 +87,8 @@ static mut CLIENT: Client = Client {
     phase: Phase::Idle,
     peer_fin: false,
     remote: [0; 6],
+    neighbor: [0; 6],
+    learned: 0,
     seq: 0,
     ack: 0,
     last: 0,
@@ -101,6 +105,8 @@ extern "C" {
     static peer: [u8; 4];
     static mut tx: Frame;
     static mut result: u16;
+    static to_port: u16;
+    static to_size: u16;
     static udp_port: u16;
     static mut queued: u16;
     static front: u16;
@@ -131,6 +137,29 @@ unsafe extern "C" fn poll(op: u32, now: u32, p: *const u8, len: usize) -> usize 
         peer,
         dest: c.remote,
     };
+    if op == 3 {
+        let o = &mut *core::ptr::addr_of_mut!(tx);
+        if c.neighbor == [0; 6] || now.wrapping_sub(c.learned) >= 540 {
+            result = 0xff06;
+            return arp_request(o, &mac, r);
+        }
+        let n = to_size as usize + 8;
+        put(&mut o[34..], udp_port);
+        put(&mut o[36..], to_port);
+        put(&mut o[38..], n as u16);
+        result = 0;
+        return route_frame(
+            o,
+            &mac,
+            false,
+            17,
+            n,
+            Route {
+                dest: c.neighbor,
+                ..r
+            },
+        );
+    }
     let input = core::slice::from_raw_parts(p, len);
     let n = c.step(
         op == 2,
@@ -162,6 +191,16 @@ unsafe fn enqueue(t: &[u8]) {
     queued += 1;
 }
 
+fn arp_request(o: &mut Frame, m: &[u8; 6], r: Route) -> usize {
+    o[..60].fill(0);
+    o[..6].fill(255);
+    o[6..12].copy_from_slice(m);
+    o[12..22].copy_from_slice(&[8, 6, 0, 1, 8, 0, 6, 4, 0, 1]);
+    o[22..28].copy_from_slice(m);
+    o[28..32].copy_from_slice(&r.local);
+    o[38..42].copy_from_slice(&r.peer);
+    60
+}
 impl Client {
     fn step(
         &mut self,
@@ -182,6 +221,10 @@ impl Client {
             && f[28..32] == r.peer
             && f[38..42] == r.local
         {
+            if f[21] == 2 && f[..6] == *m && f[32..38] == *m {
+                self.neighbor.copy_from_slice(&f[6..12]);
+                self.learned = now;
+            }
             if f[21] == 1 && (f[..6] == *m || f[..6] == [255; 6]) {
                 o[..60].fill(0);
                 o[..6].copy_from_slice(&f[6..12]);
@@ -330,14 +373,7 @@ impl Client {
             self.retries += 1;
         }
         if self.phase == Arp {
-            o[..60].fill(0);
-            o[..6].fill(255);
-            o[6..12].copy_from_slice(m);
-            o[12..22].copy_from_slice(&[8, 6, 0, 1, 8, 0, 6, 4, 0, 1]);
-            o[22..28].copy_from_slice(m);
-            o[28..32].copy_from_slice(&r.local);
-            o[38..42].copy_from_slice(&r.peer);
-            return 60;
+            return arp_request(o, m, r);
         }
         let t = &mut o[34..];
         t[..20].fill(0);

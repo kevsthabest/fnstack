@@ -7,7 +7,7 @@ before starting it; leave the result here when you stop.
 
 - Specs locked: FNSTACK v0.4 (SPEC.md), FNDRIVE v0.7, FNIPX v0.1 — all
   owner decisions ruled (see SPEC §8 / FNDRIVE §9).
-- Phase 0 prototype built and emulator-tested. Qualification pending.
+- Phase 0 through 0.3f. RC8 framing, registration and one nonblocking UDP socket pass in Unicorn. See the latest evidence below. Guest and bench qualification pending.
 - Sibling repos: `kevsthabest/fndrive`, `kevsthabest/fnipx`. FerricNet
   itself lives in `kevsthabest/dynabook-agentd`; the drivers lineage is
   `kevsthabest/ferric-drivers`.
@@ -36,14 +36,15 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Codex | 0.3c RC8 HEALTH framing and parser checks | agent/codex/phase0 | released |
 | 2026-12-16 | Codex | 0.3d FreeDOS and QEMU availability check | agent/codex/phase0 | released |
 | 2026-12-16 | Codex | 0.3e registration and deferred UDP receive | agent/codex/phase0 | released |
-| 2026-12-16 | Codex | 0.3f nonblocking UDP send and peer resolution | agent/codex/phase0 | active |
+| 2026-12-16 | Codex | 0.3f nonblocking UDP send and peer resolution | agent/codex/phase0 | released |
 
 ## Open items
 
-- Multiplex interrupt assignment — decided in the Phase 0 contract note.
+- D7h reserved per contract. Verify on the target profile.
+- Open for claim: guest QEMU run, authenticated server exchange, general TCP API, nonzero timeouts and game-time callback scheduling. No active claims.
 - Phase 0 go/no-go after measurement — owner's call on the report.
 
-## Phase 0 interim report, 2026-12-16
+## Historical baseline at 35b1589, 2026-12-16
 
 [Reuse audit](docs/reuse-audit.md) · [API contract](docs/api-contract.md)
 
@@ -92,3 +93,13 @@ Blocked for execution. No qemu-system-i386 or x86_64 executable found in the loc
 ### 0.3e registration and deferred UDP receive
 
 Unicorn passed registration, two-slot receive FIFO with drop-newest, short-buffer preservation, stale handles, actual INT 28h chaining, RETF and one nested dequeue. ISR delivery stayed deferred. 1,283 paragraphs. SHA-256 2cfcc0b8846d349bbed17e22368103d15b6369b8358002cd5c72f7c26b9ccda7. One socket, fixed peer, no game scheduling claim.
+
+### 0.3f nonblocking UDP send and peer resolution
+
+cargo fmt --check, python build.py, python tests/emulate.py and python tests/fixture.py passed. Simulated sockets only. UDP checks covered empty, odd and 1472-byte packets, invalid peer, oversize, ARP miss and expiry, checksum and link errors.
+
+FNSTACK.COM 16,765 bytes. SHA-256 ccf2f9d0e966fff428e0e0dc79122a21c96a2b1985b7512bb6753eb0dfc0234d.
+INT 21h/31h requested 1,320 paragraphs (21,120 bytes). Standalone target
+margin 3,456 bytes. Combined footprint unknown. HOLD for consumers until
+FreeDOS/QEMU, live server, Option 2 and S6CHECK /M evidence. No staging,
+profile edits or hardware tests.

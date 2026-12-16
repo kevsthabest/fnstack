@@ -18,9 +18,11 @@ session code (`kevsthabest/dynabook-agentd`).
 
 ## Phase 0 bench prototype
 
-Only presence and explicit test polling are implemented. The consumer API
-and background delivery in [the contract](docs/api-contract.md) are pending.
-The [audit](docs/reuse-audit.md) explains the RC6 baseline.
+The resident prototype supports registration, status, a single UDP socket
+with nonblocking send and receive, and deferred notification on DOS idle.
+The TCP client remains a private bench operation. The public TCP API,
+nonzero timeouts and game-time scheduling remain open.
+See [the contract](docs/api-contract.md) and [RC8 comparison](docs/reuse-audit.md).
 
 Use Python 3.12, Unicorn 2.1.4 and Rust nightly-2026-11-20 with rust-src
 and llvm-tools-preview. From the repository root run
@@ -51,8 +53,8 @@ Copy FNBENCH.COM to the guest. Regenerate for each new lease. In DOS run
     FNBENCH.COM /T
     S6CHECK /M
 
-The second invocation checks presence. Only /T pumps the queue. Require
+The second invocation checks presence. /T runs the private exchange. INT 28h services an open UDP socket. Require
 both TCP PASS and UDP PASS on the host and success in DOS. Save both logs,
-image hash and memory captures. Reboot to unload. The fixture uses TCP
+image hash and memory captures. Reboot to unload. The fixture models RC8 HEALTH after login using synthetic counters. It uses TCP
 8023 and UDP 8024. It cannot certify the FerricNet server. Do not advance
 to the Option 2 bench until the guest test passes.

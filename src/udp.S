@@ -10,7 +10,7 @@ api:
 normal:
  cmpb $1,%al
  jne register_check
- movw $5,%bx
+ movw $7,%bx
  jmp success
 register_check:
  cmpb $4,%al
@@ -75,6 +75,8 @@ handle:
  jne badhandle
  cmpw %cs:handle_id,%cx
  jne badhandle
+ cmpb $0x12,%al
+ je transmit
  cmpb $0x11,%al
  jne dequeue
  movw $0,%cs:subscriber
@@ -191,3 +193,31 @@ queued: .word 0
 front: .word 0
 lost: .word 0
 queue: .space 2952
+
+transmit:
+ cmpw $0xffe8,%si
+ ja badarg
+ cmpw $24,(%si)
+ jne badarg
+ cmpw $0,2(%si)
+ jne unsupported
+ cmpw $0,6(%si)
+ je badarg
+ movw 8(%si),%ax
+ cmpw %cs:peer,%ax
+ jne badarg
+ movw 10(%si),%ax
+ cmpw %cs:peer+2,%ax
+ jne badarg
+ movw 16(%si),%ax
+ cmpw $1472,%ax
+ ja badarg
+ addw 12(%si),%ax
+ jc badarg
+ movw $0,18(%si)
+ movw $0xd712,%ax
+ jmp service
+.global to_port,to_size
+to_port: .word 0
+to_size: .word 0
+sending: .byte 0

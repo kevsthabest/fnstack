@@ -5,7 +5,7 @@ installation response with a different signature is a collision. Fail
 installation. Other multiplex IDs chain to the prior handler. Verify D7h on
 the target boot before approving the allocation.
 
-The spike supports query, registration, status and one UDP receive socket with a two-entry FIFO and optional callback. Capabilities are 0005h. Only zero-timeout receive is supported. The configured peer is fixed. Local port 8024 is reserved. A matching
+The spike supports query, registration, status and one UDP socket with a two-entry FIFO and optional callback. Capabilities are 0007h. Only zero-timeout send and receive are implemented. A send with no current neighbor emits ARP and returns FF06h. Retry after servicing DOS idle. FNSTACK retains no send buffer on return. ARP expires after 540 approximate BIOS ticks. No IP broadcast or off-peer send is accepted. The configured peer is fixed. Local port 8024 is reserved. A matching
 query establishes presence. Consumers must check capabilities before use.
 All unspecified functions return FF01h. Preserve registers except outputs,
 including SS:ESP and segment registers. Caller flags survive IRET. No DOS
