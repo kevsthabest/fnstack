@@ -103,6 +103,17 @@ install:
  jc release2
  movw $0,0x2c
 hook:
+ movw $0x3528,%ax
+ int $0x21
+ movw %bx,oldidle
+ movw %es,oldidle+2
+ movw %es,%ax
+ orw %bx,%ax
+ jz no_idle
+ movw $idle,%dx
+ movw $0x2528,%ax
+ int $0x21
+no_idle:
  movw $mux,%dx
  movw $0x252f,%ax
  int $0x21
@@ -155,6 +166,14 @@ mux:
  jne chain
  testb %al,%al
  jz query
+ cmpb $4,%al
+ jbe api
+ cmpb $0x10,%al
+ jb unsupported
+ cmpb $0x13,%al
+ jbe api
+ cmpb $0xf2,%al
+ je service
  cmpb $0xf0,%al
  je service
  cmpb $0xf1,%al
@@ -195,8 +214,14 @@ switch:
  cld
  sti
  subw $8,%sp
+ cmpb $0xf2,%al
+ jne foreground
+ movb $2,%al
+ jmp selected
+foreground:
  cmpb $0xf0,%al
  sete %al
+selected:
  movzbl %al,%eax
  movzwl head,%esi
  movzwl sizes(%si),%ecx
@@ -259,6 +284,7 @@ resend:
 failed:
  movw $2,result
 return:
+ callw notify
  cli
  movb $0,retry
  addw $8,%sp

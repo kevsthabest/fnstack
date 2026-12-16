@@ -3,7 +3,11 @@
 mod wire;
 use wire::*;
 const MAX: usize = 1514;
-core::arch::global_asm!(include_str!("entry.S"), options(att_syntax));
+core::arch::global_asm!(
+    include_str!("entry.S"),
+    include_str!("udp.S"),
+    options(att_syntax)
+);
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
     loop {
@@ -97,6 +101,11 @@ extern "C" {
     static peer: [u8; 4];
     static mut tx: Frame;
     static mut result: u16;
+    static udp_port: u16;
+    static mut queued: u16;
+    static front: u16;
+    static mut lost: u16;
+    static mut queue: [u8; 2952];
 }
 #[no_mangle]
 unsafe extern "C" fn poll(op: u32, now: u32, p: *const u8, len: usize) -> usize {
@@ -123,7 +132,14 @@ unsafe extern "C" fn poll(op: u32, now: u32, p: *const u8, len: usize) -> usize 
         dest: c.remote,
     };
     let input = core::slice::from_raw_parts(p, len);
-    let n = c.step(now, input, &mac, r, &mut *core::ptr::addr_of_mut!(tx));
+    let n = c.step(
+        op == 2,
+        now,
+        input,
+        &mac,
+        r,
+        &mut *core::ptr::addr_of_mut!(tx),
+    );
     result = match c.phase {
         Phase::Done if c.peer_fin && c.echo => 1,
         Phase::Failed => 2,
@@ -131,8 +147,31 @@ unsafe extern "C" fn poll(op: u32, now: u32, p: *const u8, len: usize) -> usize 
     };
     n
 }
+// The service lock prevents socket mutation until the deferred callback.
+// The packet ISR writes only to the separate raw frame ring.
+unsafe fn enqueue(t: &[u8]) {
+    if queued == 2 {
+        lost = lost.wrapping_add(1);
+        return;
+    }
+    let pos = if queued == 0 { front } else { front ^ 1476 } as usize;
+    let slot = &mut (*core::ptr::addr_of_mut!(queue));
+    slot[pos..pos + 2].copy_from_slice(&((t.len() - 8) as u16).to_le_bytes());
+    slot[pos + 2..pos + 4].copy_from_slice(&word(t).to_le_bytes());
+    slot[pos + 4..pos + 4 + t.len() - 8].copy_from_slice(&t[8..]);
+    queued += 1;
+}
+
 impl Client {
-    fn step(&mut self, now: u32, f: &[u8], m: &[u8; 6], mut r: Route, o: &mut Frame) -> usize {
+    fn step(
+        &mut self,
+        idle: bool,
+        now: u32,
+        f: &[u8],
+        m: &[u8; 6],
+        mut r: Route,
+        o: &mut Frame,
+    ) -> usize {
         use Phase::*;
         if f.len() >= 42
             && f[12..21] == [8, 6, 0, 1, 8, 0, 6, 4, 0]
@@ -154,12 +193,32 @@ impl Client {
                 o[32..42].copy_from_slice(&f[22..32]);
                 return 60;
             }
-            if self.phase == Arp && f[21] == 2 && f[..6] == *m && f[32..38] == *m {
+            if !idle && self.phase == Arp && f[21] == 2 && f[..6] == *m && f[32..38] == *m {
                 self.remote.copy_from_slice(&f[6..12]);
                 r.dest = self.remote;
                 self.phase = Syn;
                 self.retries = 0;
             }
+        }
+        // The configured LAN peer may send before the TCP bench starts.
+        if unsafe { udp_port } != 0
+            && f.len() >= 42
+            && f[23] == 17
+            && f[6] & 1 == 0
+            && f[6..12] != [0; 6]
+            && f[6..12] != *m
+        {
+            let mut src = r;
+            src.dest.copy_from_slice(&f[6..12]);
+            if let Some((17, t)) = receive(f, m, false, src) {
+                if word(t) != 0 && word(&t[2..]) == unsafe { udp_port } {
+                    unsafe { enqueue(t) }
+                    return 0;
+                }
+            }
+        }
+        if idle {
+            return 0;
         }
         if self.remote != [0; 6] {
             if let Some((proto, t)) = receive(f, m, false, r) {

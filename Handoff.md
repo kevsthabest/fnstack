@@ -35,7 +35,7 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Codex | 0.3b RC8 callback and ACK retry parity | agent/codex/phase0 | released |
 | 2026-12-16 | Codex | 0.3c RC8 HEALTH framing and parser checks | agent/codex/phase0 | released |
 | 2026-12-16 | Codex | 0.3d FreeDOS and QEMU availability check | agent/codex/phase0 | released |
-| 2026-12-16 | Codex | 0.3e registration and deferred UDP receive | agent/codex/phase0 | active |
+| 2026-12-16 | Codex | 0.3e registration and deferred UDP receive | agent/codex/phase0 | released |
 
 ## Open items
 
@@ -87,3 +87,7 @@ Real RC8 dashboard.health accepted 13/13 fixture counters. Unicorn passed a spli
 ### 0.3d FreeDOS and QEMU availability check
 
 Blocked for execution. No qemu-system-i386 or x86_64 executable found in the local tool and workspace search. WSL returned E_ACCESSDENIED. The RC8 runner expects Linux QEMU, mtools and jemm.img. No guest or hardware pass claimed. Reclaim guest execution when available.
+
+### 0.3e registration and deferred UDP receive
+
+Unicorn passed registration, two-slot receive FIFO with drop-newest, short-buffer preservation, stale handles, actual INT 28h chaining, RETF and one nested dequeue. ISR delivery stayed deferred. 1,283 paragraphs. SHA-256 2cfcc0b8846d349bbed17e22368103d15b6369b8358002cd5c72f7c26b9ccda7. One socket, fixed peer, no game scheduling claim.

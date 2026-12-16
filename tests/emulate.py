@@ -22,6 +22,8 @@ def intr(u,n,_):
     a=reg('AX')
     if n==0x21:
         if a==0x352f:reg('ES',0x700);reg('BX',0)
+        elif a==0x3528:reg('ES',0x700);reg('BX',0x10)
+        elif a==0x2528:globals()['idle']=reg('DX')
         elif a==0x3560:reg('ES',0x800);reg('BX',0)
         elif a==0x252f:mux=reg('DX')
         elif a==0x3100:
@@ -29,6 +31,12 @@ def intr(u,n,_):
             u.emu_stop()
         elif a>>8!=9:raise AssertionError(hex(a))
     elif n==0x2f and a==0xd700:pass
+    elif n==0x2f:
+        frame=pack('<HHH',reg('IP'),reg('CS'),reg('FLAGS'))
+        reg('SP',reg('SP')-6)
+        u.mem_write(pointer('SS','SP'),frame)
+        reg('CS',base>>4)
+        reg('IP',mux)
     elif n==0x60:
         reg('EFLAGS',reg('EFLAGS')&~1)
         if a==0x201:
@@ -68,7 +76,7 @@ def invoke(addr,ax,interrupt=False):
     saved=[reg(n) for n in ['EBX','ECX','EDX','ESI','DS']]
     run(base+addr,0x60100)
     assert reg('SS')==0x5000 and reg('ESP')==0xabcd0100
-    if ax!=0xd700:assert saved==[reg(n) for n in ['EBX','ECX','EDX','ESI','DS']]
+    if ax in (0,1,0xd7f0,0xd7f1):assert saved==[reg(n) for n in ['EBX','ECX','EDX','ESI','DS']]
     return reg('AX')
 def inject(f,full=False):
     reg('BX',1)
@@ -165,3 +173,60 @@ for invalid in [b"550 Denied\r\n", HEALTH.lower(), HEALTH+b"X",
     inject(tcp(901,seq+9,24,invalid))
     assert poll()==2
 print("PASS RC8 denial, invalid syntax, oversize and out-of-range counters")
+
+def api(op,bx=0,cx=0):
+    reg('DS',0x6300)
+    reg('SI',0x100)
+    reg('BX',bx)
+    reg('CX',cx)
+    return invoke(mux,0xd700+op,True)
+
+def request(cap=1472,callback=0):
+    u.mem_write(0x63100,pack('<HHHH4sHHHHI',24,0,213,0,b'\0'*4,
+                            0x300,0x6300,cap,0,callback))
+def deliver(data):
+    inject(frame(17,pack('!HHHH',1234,213,len(data)+8,0)+data))
+    poll()
+
+assert api(1)==0 and reg('BX')&1
+assert api(2,0,1)==0 and reg('BX')==1
+assert api(2,0,1)==0xff0b
+assert api(2,0,2)==0
+assert api(4)==0 and reg('BX')==3
+request()
+assert api(0x10,1)==0
+handle=reg('CX')
+assert api(3,1)==0xff02
+assert api(0x13,2,handle)==0xff04
+deliver(b'first')
+deliver(b'second')
+deliver(b'dropped')
+request(2)
+assert api(0x13,1,handle)==0xff08 and u.mem_read(0x63112,2)==pack('<H',5)
+request()
+for data in [b'first',b'second']:
+    assert api(0x13,1,handle)==0
+    assert u.mem_read(0x63106,6)==pack('<H',1234)+remote
+    assert u.mem_read(0x63300,len(data))==data
+assert api(0x13,1,handle)==0xff06
+assert api(0x11,1,handle)==0
+# A real-mode far callback saves SS, attempts a forbidden close, dequeues
+# once, then attempts a second receive. Finish with RETF on the TSR stack.
+request(callback=0x64000100)
+assert api(0x10,1)==0
+new=reg('CX')
+assert new!=handle and api(0x13,1,handle)==0xff04
+u.mem_write(0x64100,bytes.fromhex(
+    '9c 60 1e b80063 8ed8 be0001 8cd0 a30002 '
+    'b811d7 cd2f a30202 b813d7 cd2f a30402 b813d7 cd2f a30602 '
+    '1f 61 9d cb'))
+u.mem_write(0x7010,b'\xcf')
+data=b'z'*1472
+inject(frame(17,pack('!HHHH',213,213,len(data)+8,0)+data))
+assert u.mem_read(0x63200,8)==bytes(8)
+invoke(idle,0x1234,True)
+assert u.mem_read(0x63200,8)==pack('<HHHH',base>>4,0xff02,0,0xff02)
+assert u.mem_read(0x63300,len(data))==data
+assert api(0x11,1,new)==0 and api(3,1)==0 and api(3,2)==0
+assert api(4)==0 and reg('BX')==0
+print("PASS registration, FIFO, overflow, stale handles, INT28 deferred RETF, single nested dequeue")

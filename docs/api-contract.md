@@ -5,7 +5,7 @@ installation response with a different signature is a collision. Fail
 installation. Other multiplex IDs chain to the prior handler. Verify D7h on
 the target boot before approving the allocation.
 
-Only query and the two private test calls are live in the spike. A matching
+The spike supports query, registration, status and one UDP receive socket with a two-entry FIFO and optional callback. Capabilities are 0005h. Only zero-timeout receive is supported. The configured peer is fixed. Local port 8024 is reserved. A matching
 query establishes presence. Consumers must check capabilities before use.
 All unspecified functions return FF01h. Preserve registers except outputs,
 including SS:ESP and segment registers. Caller flags survive IRET. No DOS
@@ -66,5 +66,4 @@ ECB/ESR work, restores registers, segments, flags and stack, then RETF
 without arguments. No DOS, blocking, registration, close or recursion.
 All other nested calls except query return busy. The dispatcher restores
 the interrupted SS:ESP and flags. Remaining work waits for another pass.
-No private PIT programming. The background dispatcher and consumer
-callback tests are outstanding. The spike runs only during explicit polls.
+No private PIT programming. INT 28h calls the private D7F2h idle service when a socket is open. Each pass processes at most one raw frame and invokes at most one callback. DOS idle is not guaranteed during a game. Explicit bench polls also dispatch callbacks. Keep the bench and consumer tests separate.
