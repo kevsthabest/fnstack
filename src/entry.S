@@ -20,9 +20,9 @@ _start:
  jne bad
  cmpw $0x0100,%dx
  jne bad
- cmpb $0,0x80
+ callw bare_tail
  je status
- cmpb $3,0x80
+ cmpw $0x2003,0x80
  jne bad
  cmpw $0x542f,0x82
  je test
@@ -58,8 +58,15 @@ bad:
  int $0x21
  movw $0x4c01,%ax
  int $0x21
-install:
+/* ZF for an empty PSP tail or FreeCOM's single ASCII space. */
+bare_tail:
  cmpb $0,0x80
+ je 1f
+ cmpw $0x2001,0x80
+1:
+ retw
+install:
+ callw bare_tail
  jne bad
  movw $0x3560,%ax
  int $0x21

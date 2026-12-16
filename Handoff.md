@@ -40,13 +40,13 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Codex | 0.3g public TCP client API | agent/codex/phase0 | released |
 | 2026-12-16 | Codex | 0.3h bounded waits and game-time delivery | agent/codex/phase0 | released |
 | 2026-12-16 | Codex | 0.3i COM launch regression in Unicorn | agent/codex/phase0 | released · 90ab133 |
-
-| 2026-12-16 | Codex | 0.3k FreeCOM tail regression | agent/codex/phase0 | claimed |
+| 2026-12-16 | Luna | 0.3j FreeDOS guest via EXEC shim | agent/fnstack/qemu-guest-run | released · bf0a304 |
+| 2026-12-16 | Codex | 0.3k FreeCOM tail regression | agent/codex/phase0 | released |
 
 ## Open items
 
 - D7h reserved per contract. Verify on the target profile.
-- FreeDOS/QEMU claimed by Luna on agent/fnstack/qemu-guest-run (0.3f baseline). Use 0ffdf85 or later for 0.3h evidence. Open for claim: authenticated independent server, actual game timing, Option 2 hardware and combined memory measurements.
+- FreeDOS/QEMU passed with shim. Open for claim: direct FreeCOM rerun of 0.3k, authenticated independent server, actual game timing, Option 2 hardware and combined memory measurements.
 - Phase 0 go/no-go after measurement — owner's call on the report.
 
 ## Historical baseline at 35b1589, 2026-12-16
@@ -131,3 +131,20 @@ simulated fixture tests also passed. Windows denied real loopback
 (10013). FreeDOS/QEMU, live server and hardware measurements remain
 pending. Use the 0.3h base image hash above and record the configured
 FNBENCH.COM hash separately. Keep consumers on hold.
+
+### 0.3j guest evidence and 0.3k FreeCOM correction
+
+[Luna's guest logs and harness](https://github.com/kevsthabest/fnstack/tree/bf0a304/tests/guest)
+show install, status, TCP and UDP PASS on the 0.3h image via EXEC shim.
+The original COM exited 1 with FreeCOM's one-space tail in Unicorn.
+Install and status now accept empty and single-space tails. /T and /t
+require the leading space. Invalid arguments including X/T fail.
+
+Build, tests/emulate.py, --launch, --launch --freecom and simulated
+tests/fixture.py passed. FNSTACK.COM 19,189 bytes, SHA-256
+a4916b227bfad9dccee90a05c9ce6bd20277de5de9b9f0ec8e78c112c457611d.
+Unicorn observed 1,472 paragraphs (23,552 bytes), 1,024 bytes spare.
+
+Repeat the NE2000 run with this COM as FNBENCH.COM directly in FreeCOM,
+without launch.asm. Run FNBENCH.COM twice then FNBENCH.COM /T. Capture
+the image hash, console and both peer passes. Keep consumers on hold.
