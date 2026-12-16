@@ -50,7 +50,7 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Codex | 0.3q RC8 startup and guest evidence | agent/codex/phase0 | released |
 | 2026-12-16 | Luna | 0.3r FNTIME harness QEMU dry run (prep only, not timing evidence) | agent/fnstack/qemu-guest-run | released |
 | 2026-12-16 | Luna | 0.3s DynaBook hardware timing runs (owner at the machine, this seat sending and recording) | agent/fnstack/qemu-guest-run | released |
-| 2026-12-16 | Luna | 0.3t S6CHECK /M combined footprint measurement + FNIPX install findings | agent/fnstack/qemu-guest-run | claimed |
+| 2026-12-16 | Luna | 0.3t S6CHECK /M combined footprint measurement + FNIPX install findings | agent/fnstack/qemu-guest-run | released |
 
 ## Open items
 
@@ -419,3 +419,48 @@ hardware printed "FNSTACK spike installed." with no INT60 conflict.
   go/no-go (owner's call). Whether an Option 2-specific hardware
   qualification is still wanted after the Option 6 substitution is
   also the owner's call.
+
+### 0.3t S6CHECK /M combined footprint + FNIPX install findings (DynaBook hardware)
+
+Measurement boot 2026-12-16 (AGENTD profile boot, AGENTD stopped from
+the console first; ATHPKT resident; FNTIME excluded per the bench
+rules). S6CHECK /M reports the largest free DOS block:
+
+- Baseline: 611 KiB.
+- After FNSTACK (FNBENCH.COM, plain load): 588 KiB. Tool-reported
+  stack delta 23 KiB, matching the measured resident size 23,568
+  bytes at the tool's KiB granularity.
+- FNIPX combined reading: NOT obtained — FNIPX would not install on
+  hardware (below). The combined projection therefore stands as:
+  FNSTACK 23 KiB (S6CHECK-measured) + FNIPX resident 4,896 bytes
+  (measured at its guest install) + FNDRIVE's spec budget of at most
+  12 KiB = at most ~40 KiB combined worst case, against a 588 KiB
+  largest free block with the stack already resident. Memory is not
+  the binding constraint for the section 4 gate; the fallback ladder
+  is not needed on size. The binding items are the install findings:
+
+1. FNSTACK does not install under LOADHIGH on this profile:
+   "FNSTACK failed. Check INT60, D7, lease and peer." Plain low load
+   installs cleanly. SPEC section 4 specifies the combined
+   measurement with LOADHIGH; the deltas above are low-load deltas.
+   Installer diagnosis belongs to the Phase 0 seat.
+2. FNIPX leaks its FNSTACK consumer registration and UDP socket on
+   install failure paths (no close/unregister on the no-ack and
+   open-fail exits). One failed FNIPX install poisons the boot: FNIPX
+   retries fail at consumer registration, and FNSTACK /T also fails
+   its lease check in the same boot. Both behaviours reproduced.
+3. FNIPX's IPXNET registration gets no reply on the real link. The
+   Appendix A relay (tools/ipxnet_server.py) ran on the host PC,
+   proved live by a local registration probe (30-byte ack, slot
+   logged), with an inbound firewall allow for UDP 213 in place; its
+   log shows no datagram from the DynaBook across three boots. In a
+   clean boot with no FNIPX contamination, FNSTACK /T PASSED on
+   hardware (peer log: TCP PASS, UDP PASS — ARP, TCP HEALTH and UDP
+   echo all work). The fault is isolated to FNIPX's registration
+   exchange on the real link; the stack, the relay, the firewall and
+   the network are each proven. Root-cause work belongs to the FNIPX
+   seat; the cleanup fix in finding 2 is owed regardless.
+
+FNIPX.COM staged to C:\FNTEST via AGENTD, SHA-256
+965d2653bb666cfa9bcd559ff2f4f9bc8f38afe006432f44ecdb01f6ff4e158d
+(the guest-verified de7847a build, resident 4,896 bytes).
