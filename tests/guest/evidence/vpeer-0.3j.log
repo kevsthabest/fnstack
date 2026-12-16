@@ -1,0 +1,17 @@
+vpeer listening
+ARP answered
+TCP in: sport=49152 flags=02 seq=80543322 ack=0 len=0
+TCP out: flags=12 seq=1000 ack=80543323 len=0
+TCP SYN -> SYN-ACK
+TCP in: sport=49152 flags=18 seq=80543323 ack=1001 len=8
+TCP out: flags=10 seq=1001 ack=80543331 len=0
+TCP out: flags=18 seq=1001 ack=80543331 len=125
+TCP out: flags=11 seq=1126 ack=80543331 len=0
+TCP HEALTH answered, FIN sent
+TCP in: sport=49152 flags=11 seq=80543331 ack=1126 len=0
+TCP out: flags=10 seq=1127 ack=80543332 len=0
+TCP PASS
+UDP challenge sent
+TCP in: sport=49152 flags=10 seq=80543332 ack=1127 len=0
+UDP PASS
+VPEER RESULT: TCP PASS + UDP PASS

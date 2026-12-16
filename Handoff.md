@@ -40,12 +40,12 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Codex | 0.3g public TCP client API | agent/codex/phase0 | released |
 | 2026-12-16 | Codex | 0.3h bounded waits and game-time delivery | agent/codex/phase0 | released |
 | 2026-12-16 | Codex | 0.3i COM launch regression in Unicorn | agent/codex/phase0 | released · 90ab133 |
-| 2026-12-16 | Luna | 0.3g QEMU/FreeDOS guest run (guest leg only; no hardware, no profile edits) — renumbered 0.3j on this branch to avoid colliding with Codex's 0.3g; runs the 0.3h COM baseline | agent/fnstack/qemu-guest-run | claimed |
+| 2026-12-16 | Luna | 0.3g QEMU/FreeDOS guest run (guest leg only; no hardware, no profile edits) — renumbered 0.3j on this branch to avoid colliding with Codex's 0.3g; runs the 0.3h COM baseline | agent/fnstack/qemu-guest-run | released |
 
 ## Open items
 
 - D7h reserved per contract. Verify on the target profile.
-- FreeDOS/QEMU claimed by Luna on agent/fnstack/qemu-guest-run (0.3f baseline). Use 0ffdf85 or later for 0.3h evidence. Open for claim: authenticated independent server, actual game timing, Option 2 hardware and combined memory measurements.
+- FreeDOS/QEMU guest run PASSED on the Luna branch (0.3j, 0.3h COM baseline) — see the 0.3j evidence section. Open for claim: authenticated independent server, actual game timing, Option 2 hardware and combined memory measurements. Guest resident size was not independently measured (no MEM/S6CHECK in the guest image); the 23,536-byte figure remains the Unicorn observation.
 - Phase 0 go/no-go after measurement — owner's call on the report.
 
 ## Historical baseline at 35b1589, 2026-12-16
@@ -130,3 +130,48 @@ simulated fixture tests also passed. Windows denied real loopback
 (10013). FreeDOS/QEMU, live server and hardware measurements remain
 pending. Use the 0.3h base image hash above and record the configured
 FNBENCH.COM hash separately. Keep consumers on hold.
+
+### 0.3j QEMU/FreeDOS guest run (Luna seat)
+
+Guest PASS on real DOS semantics, 2026-12-16. QEMU 8.2.2
+(qemu-system-i386, -cpu pentium3, -m 256, TCG), FreeDOS kernel + FreeCOM
+from the FerricDOS boot image (profile 0, plain real mode, no JEMM),
+Crynwr NE2000 packet driver 11.4.3 at INT 60h on an ISA NE2000
+(iobase 0x300, IRQ 9). The link was QEMU's socket netdev to a frame-level
+peer (tests/guest/vpeer.py) playing 192.0.2.1 — ARP, the TCP HEALTH
+exchange on 8023 and the UDP echo on 8024 — because this sandbox has no
+tap privileges; peer.py's socket-level checks are mirrored at frame
+level. Guest console captured over COM1.
+
+- FNBENCH.COM is byte-identical to the 0.3h FNSTACK.COM (configure.py
+  with the 192.0.2.2 / 255.255.255.0 lease reproduced the checked-in
+  configuration exactly): SHA-256
+  d631328591f9ac913e183f685e78a96fc04ac395c2056cd79d880a8ae16a6ba9.
+  Guest image SHA-256
+  1ae85963c84c3c47e6afd80ace63cebadc8ff54cc13b3ee191fcf6a9f211232b.
+  NE2000.COM SHA-256
+  f8b4cb8d1b93210045c591e23d21f8043a5397a5769e52ca68ffdadc7a85a5cd.
+- Guest log (tests/guest/evidence/guest-0.3j.log): "FNSTACK spike
+  installed." / "FNSTACK spike resident (poll mode)." / "TCP OK and UDP
+  echo sent. Check peer log."
+- Peer log (tests/guest/evidence/vpeer-0.3j.log): TCP PASS + UDP PASS.
+  The guest's TCP source port is ephemeral (49152 | n+1, src/main.rs);
+  the frame peer answers to the SYN's source port.
+- Finding (real, for the prototype — propose fix, do not silently
+  diverge): install and status dispatch require PSP command-tail length
+  exactly 0 (entry.S `cmpb $0,0x80`), but FreeCOM passes a bare
+  invocation a tail of one space (length 1, verified by probe), so
+  FNBENCH.COM run directly from a real shell prompt or batch file fails
+  with "FNSTACK failed. Check INT60, D7, lease and peer." The Unicorn
+  harness zeroes the tail, so emulation never saw this. The /T path by
+  contrast expects the leading space (tail " /T", length 3). The guest
+  run therefore EXEC'd FNBENCH through a shim (tests/guest/launch.asm)
+  that supplies exact tails; every other step ran unmodified. Suggested
+  fix: accept length 0 or a single-space tail (or trim leading spaces)
+  before dispatch in _start.
+- Environment note: E100PKT 0.3 on QEMU's i82550 fails its PORT
+  self-test (CROM signature stays 0) in this setup; the ISA NE2000 +
+  Crynwr route is the one that works here.
+- Still pending after 0.3j: authenticated independent server, actual
+  game timing, Option 2 hardware, S6CHECK /M combined footprint.
+  Consumers remain on hold.
