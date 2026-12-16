@@ -40,10 +40,12 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Codex | 0.3g public TCP client API | agent/codex/phase0 | released |
 | 2026-12-16 | Codex | 0.3h bounded waits and game-time delivery | agent/codex/phase0 | released |
 
+| 2026-12-16 | Codex | 0.3i COM launch regression in Unicorn | agent/codex/phase0 | claimed |
+
 ## Open items
 
 - D7h reserved per contract. Verify on the target profile.
-- Open for claim: FreeDOS/QEMU, authenticated independent server, actual game timing, Option 2 hardware and combined memory measurements. No active claims.
+- FreeDOS/QEMU claimed by Luna on agent/fnstack/qemu-guest-run (0.3f baseline). Use 0ffdf85 or later for 0.3h evidence. Open for claim: authenticated independent server, actual game timing, Option 2 hardware and combined memory measurements.
 - Phase 0 go/no-go after measurement — owner's call on the report.
 
 ## Historical baseline at 35b1589, 2026-12-16
