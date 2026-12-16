@@ -46,7 +46,7 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Codex | 0.3m redirected tail and RC8 HEALTH bench | agent/codex/phase0 | released |
 | 2026-12-16 | Codex | 0.3n game callback measurement and RC8 COM pair | agent/codex/phase0 | released |
 | 2026-12-16 | Codex | 0.3o independent FreeDOS pair runner | agent/codex/phase0 | released |
-| 2026-12-16 | Luna | 0.3p independent FreeDOS pair execution (0.3o runner, live guests) | agent/fnstack/qemu-guest-run | claimed |
+| 2026-12-16 | Luna | 0.3p independent FreeDOS pair execution (0.3o runner, live guests) | agent/fnstack/qemu-guest-run | released |
 
 ## Open items
 
@@ -278,3 +278,34 @@ Unicorn FNWIFI DIAG passed again. No QEMU or hardware claim.
 Next claim is to run tests/guest/pair.py on the Linux guest host with
 the existing 0.3l boot floppy and RC8 FNWIFI.COM. Capture pair-result.json.
 The game, Option 2 and combined footprint gates remain open.
+
+### 0.3p independent FreeDOS pair execution (Luna seat)
+
+Live dual-guest PASS, 2026-12-16, running the 0.3o runner
+(tests/guest/pair.py at 26aa51b) in this sandbox (QEMU 8.2.2). Boot
+media source: the 0.3l guest image (SHA-256
+49103a6c905fe888622ac949549d6011a82c8358e6cfb05320a6549c8c6e5157).
+RC8 FNWIFI.COM was fetched from the RC8 kit on the host PC and matches
+the pinned hash 6d08e9fa8f6726196b4b05d3c724a7527bafe669f7ea3602d57f88e80fab8082;
+all four pinned binaries verified by the runner's --check (MEDIA ONLY)
+before the live run.
+
+- Full run exit 0, result PASS, server_ready true. Client log:
+  install + status lines, "200 H1" with the 13 validated HEALTH
+  counters [12, 12, 5, 1, 0, 0, 1, 0, 0, 0, 0, 3178, 0], PAIR-PASS.
+  Retained JSON: tests/guest/evidence/pair-result-0.3p.json.
+  This is the authenticated FerricNet server exchange against the
+  unmodified RC8 server binary in an independent FreeDOS guest —
+  the Phase 0 priority item is closed on guest evidence.
+- Runner bug found and worked around locally (fix is the runner
+  owner's to land; the local patch was NOT committed): as committed,
+  pair.py starts FNWIFI.COM from A:\, but FNWIFI resolves its profile
+  files (FNPEER.CFG, FNKEY.DAT, DATA folder) relative to the current
+  directory, so the server prints "Check MTCPCFG, INT60, ALLOW, same
+  subnet and DATA folder." / "FAIL service" and the runner aborts
+  with "Server startup failed". Adding 'C:' + 'CD \FNETRC8' before
+  the FNWIFI line in the generated server AUTOEXEC makes the server
+  reach "READY 8023 / IP 192.0.2.1 ALLOW 192.0.2.2" and the pair
+  completes. One-line change in prepare().
+- Still outstanding: actual game timing, Option 2 hardware
+  qualification, combined S6CHECK /M footprint. Consumers on hold.
