@@ -34,7 +34,7 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Codex | 0.1b locate RC8 and verify HEALTH definition | agent/codex/phase0 | released |
 | 2026-12-16 | Codex | 0.3b RC8 callback and ACK retry parity | agent/codex/phase0 | released |
 | 2026-12-16 | Codex | 0.3c RC8 HEALTH framing and parser checks | agent/codex/phase0 | released |
-| 2026-12-16 | Codex | 0.3d FreeDOS and QEMU availability check | agent/codex/phase0 | active |
+| 2026-12-16 | Codex | 0.3d FreeDOS and QEMU availability check | agent/codex/phase0 | released |
 
 ## Open items
 
@@ -82,3 +82,7 @@ Unicorn passed high ESP restoration, byte-identical retry on DH=12 and no retry 
 ### 0.3c RC8 HEALTH framing and parser checks
 
 Real RC8 dashboard.health accepted 13/13 fixture counters. Unicorn passed a split 125-byte reply and refused denial, malformed, extra and out-of-range data. 1,009 paragraphs. SHA-256 003aecda37964d6b8c80fa84070458c294c4ad7d6f2ca27e52091fc633f73185. This tests post-login framing only. Authentication and a live independent server remain pending.
+
+### 0.3d FreeDOS and QEMU availability check
+
+Blocked for execution. No qemu-system-i386 or x86_64 executable found in the local tool and workspace search. WSL returned E_ACCESSDENIED. The RC8 runner expects Linux QEMU, mtools and jemm.img. No guest or hardware pass claimed. Reclaim guest execution when available.
