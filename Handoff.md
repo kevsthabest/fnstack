@@ -27,7 +27,7 @@ before starting it; leave the result here when you stop.
 
 | Date | Who | Step claimed | Branch | State |
 |---|---|---|---|---|
-| — | — | (Phase 0 unclaimed) | — | open |
+| 2026-12-16 | Codex | Phase 0 audit, ABI, prototype, measurement and report | agent/codex/phase0 | active |
 
 ## Open items
 
