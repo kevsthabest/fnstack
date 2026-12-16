@@ -1,9 +1,39 @@
 """Offline checks. These never start guests or qualify a live run."""
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
-from pair import batch, extract, floppy, validate
+from pair import PINS, batch, extract, floppy, prepare, validate
 
 
 class BenchTests(unittest.TestCase):
+    def test_guest_record(self):
+        path = Path(__file__).parent / 'evidence' / 'pair-result-0.3p.json'
+        record = json.loads(path.read_text())
+        self.assertEqual(record['files'], PINS)
+        self.assertEqual(record['result'], 'PASS')
+        self.assertIs(record['server_ready'], True)
+        self.assertEqual(validate('\n'.join(record['client_log'])), record['counters'])
+
+    def test_server_drive(self):
+        sector = bytearray(512)
+        sector[11:28] = bytes.fromhex('000201010002e000400bf0090012000200')
+        sector[510:] = b'\x55\xaa'
+        source = floppy(sector, {'KERNEL.SYS': b'kernel', 'COMMAND.COM': b'shell'})
+        with TemporaryDirectory() as folder:
+            work = Path(folder)
+            prepare(work, source, {name: b'test' for name in PINS}, b'0'*32)
+            server = extract((work/'server.img').read_bytes(), 'AUTOEXEC.BAT')
+            client = extract((work/'client.img').read_bytes(), 'AUTOEXEC.BAT')
+            self.assertTrue((work/'volume'/'FNETRC8'/'DATA').is_dir())
+            self.assertEqual(server.splitlines()[3:11], [
+                b'NE2000.COM 0x60 9 0x300', b'IF ERRORLEVEL 1 GOTO FAIL',
+                b'C:', b'IF ERRORLEVEL 1 GOTO FAIL',
+                br'CD \FNETRC8', b'IF ERRORLEVEL 1 GOTO FAIL',
+                br'A:\FNWIFI.COM C:\LEASE.CFG', b'IF ERRORLEVEL 1 GOTO FAIL'])
+            self.assertNotIn(b'C:', client)
+            self.assertIn(b'FNLOGIN.COM >COM1', client)
+
     def test_report(self):
         counters = [12, 12, 5, 1, 0, 0, 1, 0, 0, 0, 0, 3208, 0]
         def report(values):
