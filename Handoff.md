@@ -40,12 +40,14 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Codex | 0.3g public TCP client API | agent/codex/phase0 | released |
 | 2026-12-16 | Codex | 0.3h bounded waits and game-time delivery | agent/codex/phase0 | released |
 | 2026-12-16 | Codex | 0.3i COM launch regression in Unicorn | agent/codex/phase0 | released · 90ab133 |
-| 2026-12-16 | Luna | 0.3g QEMU/FreeDOS guest run (guest leg only; no hardware, no profile edits) — renumbered 0.3j on this branch to avoid colliding with Codex's 0.3g; runs the 0.3h COM baseline | agent/fnstack/qemu-guest-run | released |
+| 2026-12-16 | Luna | 0.3j FreeDOS guest via EXEC shim | agent/fnstack/qemu-guest-run | released · bf0a304 |
+| 2026-12-16 | Codex | 0.3k FreeCOM tail regression | agent/codex/phase0 | released |
+| 2026-12-16 | Luna | 0.3l direct FreeDOS guest retest of the 0.3k COM (no EXEC shim) | agent/fnstack/qemu-guest-run | claimed |
 
 ## Open items
 
 - D7h reserved per contract. Verify on the target profile.
-- FreeDOS/QEMU guest run PASSED on the Luna branch (0.3j, 0.3h COM baseline) — see the 0.3j evidence section. Open for claim: authenticated independent server, actual game timing, Option 2 hardware and combined memory measurements. Guest resident size was not independently measured (no MEM/S6CHECK in the guest image); the 23,536-byte figure remains the Unicorn observation.
+- FreeDOS/QEMU passed with shim (0.3j); direct FreeCOM rerun of the 0.3k COM claimed by Luna as 0.3l. Open for claim: authenticated independent server, actual game timing, Option 2 hardware and combined memory measurements.
 - Phase 0 go/no-go after measurement — owner's call on the report.
 
 ## Historical baseline at 35b1589, 2026-12-16
@@ -175,3 +177,19 @@ level. Guest console captured over COM1.
 - Still pending after 0.3j: authenticated independent server, actual
   game timing, Option 2 hardware, S6CHECK /M combined footprint.
   Consumers remain on hold.
+### 0.3j guest evidence and 0.3k FreeCOM correction
+
+[Luna's guest logs and harness](https://github.com/kevsthabest/fnstack/tree/bf0a304/tests/guest)
+show install, status, TCP and UDP PASS on the 0.3h image via EXEC shim.
+The original COM exited 1 with FreeCOM's one-space tail in Unicorn.
+Install and status now accept empty and single-space tails. /T and /t
+require the leading space. Invalid arguments including X/T fail.
+
+Build, tests/emulate.py, --launch, --launch --freecom and simulated
+tests/fixture.py passed. FNSTACK.COM 19,189 bytes, SHA-256
+a4916b227bfad9dccee90a05c9ce6bd20277de5de9b9f0ec8e78c112c457611d.
+Unicorn observed 1,472 paragraphs (23,552 bytes), 1,024 bytes spare.
+
+Repeat the NE2000 run with this COM as FNBENCH.COM directly in FreeCOM,
+without launch.asm. Run FNBENCH.COM twice then FNBENCH.COM /T. Capture
+the image hash, console and both peer passes. Keep consumers on hold.

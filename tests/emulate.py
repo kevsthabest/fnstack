@@ -80,7 +80,11 @@ base=0x20000
 for name in ['CS','DS','ES','SS']:reg(name,base>>4)
 reg('ESP',0xfffe)
 u.mem_write(base+256,Path('FNSTACK.COM').read_bytes())
+tail=b' ' if '--freecom' in sys.argv else b''
+u.mem_write(base+128,bytes([len(tail)])+tail+b'\r')
+exit_code=None
 u.emu_start(base+256,0,count=50000)
+assert exit_code is None, (tail,exit_code,messages)
 print('TSR paragraphs',size//16,'bytes',size)
 assert size<=24576
 def invoke(addr,ax,interrupt=False):
@@ -145,10 +149,12 @@ if '--launch' in sys.argv:
         inject(packet)
         u.context_restore(saved)
         u.emu_start(base+mux,0,count=500000)
-    launch(b'')
-    assert exit_code==0 and messages[-1].startswith(b'FNSTACK spike resident')
-    launch(b' /X')
-    assert exit_code==1 and not out
+    for tail in (b'',b' '):
+        launch(tail)
+        assert exit_code==0 and messages[-1].startswith(b'FNSTACK spike resident')
+    for tail in (b'X',b' /X',b'X/T',b' /TX'):
+        launch(tail)
+        assert exit_code==1 and not out
     launch(b' /T')
     assert out[-1][12:14]==b'\x08\x06'
     deliver(mac+peer+bytes.fromhex('08060001080006040002')+peer+remote+mac+ip)
