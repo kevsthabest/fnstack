@@ -7,7 +7,7 @@ before starting it; leave the result here when you stop.
 
 - Specs locked: FNSTACK v0.4 (SPEC.md), FNDRIVE v0.7, FNIPX v0.1 — all
   owner decisions ruled (see SPEC §8 / FNDRIVE §9).
-- Phase 0 through 0.3o. Direct guest PASS on 0.3k. RC8 COM-to-COM and timing monitor PASS under Unicorn. Live DOS verification pending.
+- Phase 0 through 0.3q. Authenticated RC8 HEALTH passed in independent FreeDOS guests. Game timing, Option 2 and combined memory qualification remain open.
 - Sibling repos: `kevsthabest/fndrive`, `kevsthabest/fnipx`. FerricNet
   itself lives in `kevsthabest/dynabook-agentd`; the drivers lineage is
   `kevsthabest/ferric-drivers`.
@@ -46,12 +46,14 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Codex | 0.3m redirected tail and RC8 HEALTH bench | agent/codex/phase0 | released |
 | 2026-12-16 | Codex | 0.3n game callback measurement and RC8 COM pair | agent/codex/phase0 | released |
 | 2026-12-16 | Codex | 0.3o independent FreeDOS pair runner | agent/codex/phase0 | released |
-| 2026-12-16 | Luna | 0.3p independent FreeDOS pair execution (0.3o runner, live guests) | agent/fnstack/qemu-guest-run | released |
+| 2026-12-16 | Luna | 0.3p independent FreeDOS pair | agent/fnstack/qemu-guest-run | released · d00c3c5 |
+| 2026-12-16 | Codex | 0.3q RC8 startup and guest evidence | agent/codex/phase0 | released |
+| 2026-12-16 | Luna | 0.3r FNTIME harness QEMU dry run (prep only, not timing evidence) | agent/fnstack/qemu-guest-run | claimed |
 
 ## Open items
 
 - D7h reserved per contract. Verify on the target profile.
-- FreeDOS/QEMU guest evidence complete: shim run (0.3j), direct no-shim retest (0.3l), and the dual-guest authenticated RC8 pair execution (0.3p, live guests) all PASS. Open for claim: actual game timing, Option 2 hardware and combined memory measurements.
+- FreeDOS/QEMU guest evidence complete: shim run (0.3j), direct no-shim retest (0.3l), dual-guest authenticated RC8 pair (0.3p) all PASS. Open for claim: idle and active game timing, Option 2 hardware and combined memory measurements.
 - Phase 0 go/no-go after measurement — owner's call on the report.
 
 ## Historical baseline at 35b1589, 2026-12-16
@@ -309,3 +311,22 @@ before the live run.
   completes. One-line change in prepare().
 - Still outstanding: actual game timing, Option 2 hardware
   qualification, combined S6CHECK /M footprint. Consumers on hold.
+### 0.3p independent FreeDOS PASS and 0.3q runner correction
+
+[Luna's retained JSON](tests/guest/evidence/pair-result-0.3p.json)
+from d00c3c5 records QEMU 8.2.2, server_ready true, install, status,
+200 H1 and PAIR-PASS. Revalidation matched all four binary pins and
+all 13 counters [12,12,5,1,0,0,1,0,0,0,0,3178,0]. The authenticated
+guest exchange is closed. Luna ran 26aa51b with a local batch correction.
+This evidence covers FNLOGIN, not the separate redirected /T fixture.
+
+Server AUTOEXEC now selects C and changes to \FNETRC8 before launching
+A:\FNWIFI.COM C:\LEASE.CFG. The client stays on A. RC8 transfer.rs
+uses absolute profile paths and explicitly requires DOS current drive
+2 (C) before changing to DATA. Changing only the emulated drive to A
+reproduced FAIL service. With C, Unicorn passed the RC8 exchange.
+All five offline tests and media readback passed. No new local QEMU run.
+
+Next: [idle control and active game trial](docs/phase0-bench.md#fntime).
+Keep FNTIME out of production memory captures. Option 2 hardware and
+combined S6CHECK /M remain open. Keep consumers on hold.

@@ -103,7 +103,8 @@ def prepare(work, source, binaries, key):
     boot['NE2000.COM'] = binaries['NE2000.COM']
     server = dict(boot)
     server['FNWIFI.COM'] = binaries['FNWIFI.COM']
-    server['AUTOEXEC.BAT'] = batch([r'A:\FNWIFI.COM C:\LEASE.CFG']).replace(
+    # RC8 checks INT 21h/AH=19h for drive C before entering DATA.
+    server['AUTOEXEC.BAT'] = batch(['C:', r'CD \FNETRC8', r'A:\FNWIFI.COM C:\LEASE.CFG']).replace(
         b'PAIR-PASS', b'SERVER-STOPPED')
     client = dict(boot)
     client['FNBENCH.COM'] = binaries['FNSTACK.COM']
