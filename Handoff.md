@@ -41,6 +41,8 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Codex | 0.3h bounded waits and game-time delivery | agent/codex/phase0 | released |
 | 2026-12-16 | Codex | 0.3i COM launch regression in Unicorn | agent/codex/phase0 | released · 90ab133 |
 
+| 2026-12-16 | Codex | 0.3k FreeCOM tail regression | agent/codex/phase0 | claimed |
+
 ## Open items
 
 - D7h reserved per contract. Verify on the target profile.
