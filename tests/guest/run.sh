@@ -2,9 +2,11 @@
 # FNSTACK guest run: QEMU (ISA NE2000) + frame-level peer, self-terminating.
 cd /tmp/fnguest
 rm -f guest.log vpeer.log
+fuser -k 10099/tcp 2>/dev/null
+sleep 1
 python3 vpeer.py > vpeer.log 2>&1 &
 VPID=$!
-sleep 1
+for i in $(seq 1 10); do grep -q 'vpeer listening' vpeer.log && break; sleep 0.5; done
 QEMU_DEVICE=${1:-ne2k_isa,netdev=n0,iobase=0x300,irq=9}
 qemu-system-i386 -cpu pentium3 -machine pc -m 256 -accel tcg -display none \
   -serial file:/tmp/fnguest/guest.log \

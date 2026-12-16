@@ -42,12 +42,12 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Codex | 0.3i COM launch regression in Unicorn | agent/codex/phase0 | released · 90ab133 |
 | 2026-12-16 | Luna | 0.3j FreeDOS guest via EXEC shim | agent/fnstack/qemu-guest-run | released · bf0a304 |
 | 2026-12-16 | Codex | 0.3k FreeCOM tail regression | agent/codex/phase0 | released |
-| 2026-12-16 | Luna | 0.3l direct FreeDOS guest retest of the 0.3k COM (no EXEC shim) | agent/fnstack/qemu-guest-run | claimed |
+| 2026-12-16 | Luna | 0.3l direct FreeDOS guest retest of the 0.3k COM (no EXEC shim) | agent/fnstack/qemu-guest-run | released |
 
 ## Open items
 
 - D7h reserved per contract. Verify on the target profile.
-- FreeDOS/QEMU passed with shim (0.3j); direct FreeCOM rerun of the 0.3k COM claimed by Luna as 0.3l. Open for claim: authenticated independent server, actual game timing, Option 2 hardware and combined memory measurements.
+- FreeDOS/QEMU guest evidence complete: shim run (0.3j) and direct no-shim retest of the 0.3k COM (0.3l) both PASS. Open for claim: authenticated independent server, actual game timing, Option 2 hardware and combined memory measurements.
 - Phase 0 go/no-go after measurement — owner's call on the report.
 
 ## Historical baseline at 35b1589, 2026-12-16
@@ -193,3 +193,31 @@ Unicorn observed 1,472 paragraphs (23,552 bytes), 1,024 bytes spare.
 Repeat the NE2000 run with this COM as FNBENCH.COM directly in FreeCOM,
 without launch.asm. Run FNBENCH.COM twice then FNBENCH.COM /T. Capture
 the image hash, console and both peer passes. Keep consumers on hold.
+
+### 0.3l direct FreeDOS guest retest of the 0.3k COM (Luna seat)
+
+Direct retest PASS, no EXEC shim, 2026-12-16. Same guest setup as 0.3j
+(QEMU 8.2.2, FreeDOS profile 0, Crynwr NE2000 at INT 60h, frame-level
+peer on 192.0.2.1). FNBENCH.COM was invoked directly from AUTOEXEC.BAT:
+twice bare, then /T. The 0.3k COM (19,189 bytes, SHA-256
+a4916b227bfad9dccee90a05c9ce6bd20277de5de9b9f0ec8e78c112c457611d;
+configure.py reproduced it byte-identically as FNBENCH.COM). Guest
+image SHA-256
+49103a6c905fe888622ac949549d6011a82c8358e6cfb05320a6549c8c6e5157.
+
+- Guest log (tests/guest/evidence/guest-0.3l.log): "FNSTACK spike
+  installed." / "FNSTACK spike resident (poll mode)." / "T-PASS"
+  (the /T verdict reported via ERRORLEVEL, deliberately unredirected —
+  see the note below).
+- Peer log (tests/guest/evidence/vpeer-0.3l.log): TCP PASS + UDP PASS.
+- The FreeCOM bare-tail failure from 0.3j is confirmed fixed in a real
+  guest: install and status now succeed on the one-space tail.
+- Observation (hardening note, not a blocker): the dispatch still keys
+  on exact tail length. A redirected `/T` (`FNBENCH.COM /T > COM1`)
+  receives the tail " /T " (length 4 — FreeCOM keeps the space before
+  the redirection operator) and fails; an interactive `/T` receives
+  " /T" (length 3) and passes, as here. Trimming trailing spaces in
+  _start dispatch would make scripted bench logging work as written.
+- Next priority per the owner: the authenticated FerricNet server
+  exchange. Game timing, Option 2 hardware and the combined memory
+  measurement remain outstanding. Consumers remain on hold.
