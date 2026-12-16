@@ -51,7 +51,7 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Luna | 0.3r FNTIME harness QEMU dry run (prep only, not timing evidence) | agent/fnstack/qemu-guest-run | released |
 | 2026-12-16 | Luna | 0.3s DynaBook hardware timing runs (owner at the machine, this seat sending and recording) | agent/fnstack/qemu-guest-run | released |
 | 2026-12-16 | Luna | 0.3t S6CHECK /M combined footprint measurement + FNIPX install findings | agent/fnstack/qemu-guest-run | released |
-| 2026-12-16 | Luna | 0.3v FNUPPER (0.3u) DynaBook hardware trial per docs/loadhigh.md | agent/fnstack/qemu-guest-run | claimed |
+| 2026-12-16 | Luna | 0.3v FNUPPER (0.3u) DynaBook hardware trial per docs/loadhigh.md | agent/fnstack/qemu-guest-run | released |
 
 ## Open items
 
@@ -465,3 +465,32 @@ rules). S6CHECK /M reports the largest free DOS block:
 FNIPX.COM staged to C:\FNTEST via AGENTD, SHA-256
 965d2653bb666cfa9bcd559ff2f4f9bc8f38afe006432f44ecdb01f6ff4e158d
 (the guest-verified de7847a build, resident 4,896 bytes).
+
+### 0.3v FNUPPER DynaBook hardware trial (per docs/loadhigh.md)
+
+Executed 2026-12-16, Option 6 boot, AGENTD stopped before install, no
+other network clients. FNUBENCH.COM built by this seat with
+configure.py --upper from the same lease as the bench FNBENCH.COM
+(the lease reproduces FNBENCH.COM's hash e18aa583... exactly):
+FNUBENCH.COM 19,893 bytes, SHA-256
+3594640f27fee14c3ed1c7fc04e316693fe86bc33f338e4619a76133b6e67c33,
+staged via AGENTD to C:\FNTEST, hash-verified on the machine.
+
+- LH FNUBENCH.COM installed. FNUPPER line reported from the console:
+  PSP D008, Block 0FF8, Low 0681 — all inside the trial doc's
+  expectations (PSP at or above A000, block at least 05EC, low below
+  A000). The upper-resident split works against the real ATHPKT.
+- S6CHECK /M: 611 KiB baseline, 608 KiB with FNUPPER resident — a
+  3 KiB conventional cost at the tool's granularity, against 23 KiB
+  for the low-loaded stack measured in 0.3t on the same profile
+  (611 -> 588). The low-load comparison pair is taken from 0.3t
+  rather than a second trial boot; the baseline matched exactly.
+- FNUBENCH.COM /T against peer.py on the host: peer log TCP PASS,
+  UDP PASS; console reported tcp ok / udp echo sent. The split stack
+  moves real packets through its conventional I/O block.
+- MEM /C output was not captured in the relayed results; the FNUPPER
+  line and the S6CHECK pair above are the recorded memory evidence.
+- Verdict: LOADHIGH is qualified on hardware for FNSTACK — 3 KiB
+  conventional instead of 23 KiB, function proven by /T. The
+  three-consumer gate (FNSTACK + FNIPX + FNDRIVE resident together)
+  remains a separate measurement, per the trial doc.
