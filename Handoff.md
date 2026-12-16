@@ -52,6 +52,8 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Codex | 0.5b Phase 0 decision report | agent/codex/phase0 | released |
 | 2026-12-16 | Codex | 0.3u LOADHIGH diagnosis | agent/codex/phase0 | released |
 
+| 2026-12-16 | Codex | 0.5c LOADHIGH qualification review | agent/codex/phase0 | claimed |
+
 - LOADHIGH candidate available. See 0.3u and [bench steps](docs/loadhigh.md). Hardware confirmation pending.
 
 ## Phase 0 report · 0.5b · 2026-12-16
