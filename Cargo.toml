@@ -2,6 +2,8 @@
 name="fnstack"
 version="0.1.0"
 edition="2021"
+[features]
+upper=[]
 [profile.release]
 opt-level="z"
 lto=true

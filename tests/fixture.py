@@ -10,6 +10,9 @@ from peer import HEALTH
 image = Path("FNSTACK.COM").read_bytes()
 lease = "PACKETINT 0x60\nIPADDR 10.0.1.2\nNETMASK 255.255.255.0\nGATEWAY 10.0.1.1"
 patched = configure(image, lease, "10.0.1.3")
+upper = configure(Path("FNUPPER.COM").read_bytes(), lease, "10.0.1.3")
+assert b"FNUPPER PSP=" in upper and b"FNUPPER PSP=" not in patched
+assert b"FNCONFIG" + bytes([10,0,1,2,10,0,1,3,255,255,255,0,10,0,1,1]) in upper
 probe = configure_probe(Path("FNPROBE.COM").read_bytes(), "10.0.1.3")
 assert b"FNPROBE1" + bytes.fromhex("1800b4000000571f0a000103") in probe
 assert b"FNCONFIG" + bytes([10,0,1,2,10,0,1,3,255,255,255,0,10,0,1,1]) in patched

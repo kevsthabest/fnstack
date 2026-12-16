@@ -3,6 +3,8 @@
 mod wire;
 use wire::*;
 const MAX: usize = 1514;
+#[cfg(feature = "upper")]
+core::arch::global_asm!(".set UPPER, 1");
 core::arch::global_asm!(
     include_str!("entry.S"),
     include_str!("udp.S"),

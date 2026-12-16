@@ -74,6 +74,17 @@ bad:
 install:
  cmpb $0,0x80
  jne bad
+.ifdef UPPER
+ # This build must actually be in a UMB and own its entire private stack.
+ movw %cs,%ax
+ cmpw $0xa000,%ax
+ jb placement
+ movw 2,%dx
+ subw %ax,%dx
+ jc placement
+ cmpw $paras,%dx
+ jb placement
+.endif
  movw $0x3560,%ax
  int $0x21
  leaw 3(%bx),%di
@@ -81,6 +92,19 @@ install:
  movw $8,%cx
  repe cmpsb
  jne bad
+.ifdef UPPER
+ callw allocate_io
+ movw $5,%si
+ callw acquire
+ jc arp_failed
+ movw %ax,handles
+ movw $7,%si
+ callw acquire
+ jc ip_failed
+ movw %ax,handles+2
+ movw io_seg,%es
+ movw $9,%di
+.else
  movw $arp,%si
  callw acquire
  jc bad
@@ -92,15 +116,27 @@ install:
  pushw %ds
  popw %es
  movw $mac,%di
+.endif
  movw $6,%cx
  movw handles,%bx
  movw $0x0600,%ax
  pushw %ds
  int $0x60
  popw %ds
+.ifdef UPPER
+ jc mac_failed
+ cmpw $6,%cx
+ jne release2
+ movw io_seg,%fs
+ movl %fs:9,%eax
+ movl %eax,mac
+ movw %fs:13,%ax
+ movw %ax,mac+4
+.else
  jc release2
  cmpw $6,%cx
  jne release2
+.endif
  testb $1,mac
  jnz release2
  movl mac,%eax
@@ -113,7 +149,11 @@ install:
  movw %ax,%es
  movb $0x49,%ah
  int $0x21
+.ifdef UPPER
+ jc env_failed
+.else
  jc release2
+.endif
  movw $0,0x2c
 hook:
  movw $0x3528,%ax
@@ -141,6 +181,9 @@ no_tick:
  movw $mux,%dx
  movw $0x252f,%ax
  int $0x21
+.ifdef UPPER
+ callw placement_info
+.endif
  movw $loaded,%dx
  movb $9,%ah
  int $0x21
@@ -153,7 +196,13 @@ release2:
 release1:
  movw handles,%bx
  callw release
+.ifdef UPPER
+ # AH=4Ch frees PSP-owned blocks after both packet handles are gone.
+ movw problem,%dx
+ jmp abort_upper
+.else
  jmp bad
+.endif
 release:
  movw $0x0300,%ax
  pushw %ds
@@ -170,20 +219,152 @@ release:
 released:
  retw
 acquire:
+.ifdef UPPER
+    pushw %ds
+    pushw %es
+    movw io_seg,%es
+    movw io_seg,%ds
+    xorw %di,%di
+.else
     pushw %cs
     popw %es
     movw $receiver,%di
+.endif
     movw $0x0201,%ax
     movw $0xffff,%bx
     movw $2,%cx
     xorw %dx,%dx
+.ifndef UPPER
     pushw %ds
     pushw %es
+.endif
     int $0x60
     popw %es
     popw %ds
     cld
     retw
+.ifdef UPPER
+ # One 191-paragraph conventional block. DOS retains it with the PSP.
+ # 0: far jump, 5: filters, 9: MAC, 16: RX, 1536: TX.
+allocate_io:
+ movw $0x5800,%ax
+ int $0x21
+ jc alloc_failed
+ movzbw %al,%ax
+ pushw %ax
+ xorw %bx,%bx
+ movw $0x5801,%ax
+ int $0x21
+ jc alloc_failed
+ movw $191,%bx
+ movw $0x4800,%ax
+ int $0x21
+ jnc got_low
+ movw %ax,reason
+ jmp restore_policy
+got_low:
+ movw %ax,io_seg
+restore_policy:
+ popw %bx
+ movw $0x5801,%ax
+ int $0x21
+ jc policy_failed
+ movw io_seg,%ax
+ cmpw $0x50,%ax
+ jb alloc_failed
+ cmpw $0x9f41,%ax
+ ja alloc_failed
+ movw %ax,%es
+ movb $0xea,%es:0
+ movw $receiver,%es:1
+ movw %cs,%es:3
+ movl $0x00080608,%es:5
+ retw
+placement:
+ movw $where_msg,%dx
+ jmp abort_upper
+policy_failed:
+ movw %ax,reason
+ movw $policy_msg,%dx
+ jmp abort_upper
+alloc_failed:
+ movw $alloc_msg,%dx
+ jmp abort_upper
+arp_failed:
+ movb %dh,reason
+ movw $arp_msg,%dx
+ jmp abort_upper
+ip_failed:
+ movb %dh,reason
+ movw $ip_msg,problem
+ jmp release1
+mac_failed:
+ movb %dh,reason
+ movw $mac_msg,problem
+ jmp release2
+env_failed:
+ movw %ax,reason
+ movw $env_msg,problem
+ jmp release2
+abort_upper:
+ pushw %dx
+ callw placement_info
+ popw %dx
+ movb $9,%ah
+ int $0x21
+ movw $0x4c01,%ax
+ int $0x21
+placement_info:
+ movw %cs,%ax
+ movw $hex_psp,%di
+ callw hex_word
+ movw 2,%ax
+ movw %cs,%dx
+ subw %dx,%ax
+ movw $hex_block,%di
+ callw hex_word
+ movw io_seg,%ax
+ movw $hex_low,%di
+ callw hex_word
+ movw reason,%ax
+ movw $hex_reason,%di
+ callw hex_word
+ movw $info_msg,%dx
+ movb $9,%ah
+ int $0x21
+ retw
+hex_word:
+ movw $4,%cx
+digit_loop:
+ rolw $4,%ax
+ movb %al,%dl
+ andb $15,%dl
+ addb $48,%dl
+ cmpb $57,%dl
+ jbe decimal
+ addb $7,%dl
+decimal:
+ movb %dl,(%di)
+ incw %di
+ loop digit_loop
+ retw
+io_seg: .word 0
+reason: .word 0
+info_msg: .ascii "FNUPPER PSP="
+hex_psp: .ascii "0000 block="
+hex_block: .ascii "0000 low="
+hex_low: .ascii "0000 err="
+hex_reason: .ascii "0000\r\n$"
+problem: .word check_msg
+where_msg: .ascii "FNUPPER needs LH and a larger UMB.\r\n$"
+policy_msg: .ascii "FNUPPER DOS policy restore failed. Reboot.\r\n$"
+alloc_msg: .ascii "FNUPPER low allocation failed.\r\n$"
+arp_msg: .ascii "FNUPPER ARP registration failed.\r\n$"
+ip_msg: .ascii "FNUPPER IPv4 registration failed.\r\n$"
+mac_msg: .ascii "FNUPPER MAC query failed.\r\n$"
+env_msg: .ascii "FNUPPER environment release failed.\r\n$"
+check_msg: .ascii "FNUPPER invalid MAC.\r\n$"
+.endif
 
 mux:
  cmpb $0xd7,%ah
@@ -354,6 +535,16 @@ resend:
  movw $0x0400,%ax
  pushw %ds
  pushw %es
+.ifdef UPPER
+ movw io_seg,%es
+ movw $1536,%di
+ pushw %cx
+ cld
+ rep movsb
+ popw %cx
+ movw io_seg,%ds
+ movw $1536,%si
+.endif
  int $0x60
  popw %es
  popw %ds
@@ -451,8 +642,13 @@ known:
  addw $1514,%di
 offer:
  movw %di,target
+.ifdef UPPER
+ movw io_seg,%es
+ movw $16,%di
+.else
  pushw %cs
  popw %es
+.endif
  jmp offered
 refuse:
  xorw %di,%di
@@ -470,13 +666,34 @@ complete:
  # DS:SI from the packet driver is in the saved frame.
  movw %sp,%bp
  movw (%bp),%dx
+.ifdef UPPER
+ cmpw io_seg,%dx
+ jne discard
+ cmpw $16,%si
+.else
  cmpw irqseg,%dx
  jne discard
  cmpw target,%si
+.endif
  jne discard
  cmpw reserved,%cx
  jne discard
  jcxz discard
+.ifdef UPPER
+ # Copy to the reserved high slot before publishing its length.
+ pushw %es
+ pushw %cx
+ movw target,%di
+ pushw %cs
+ popw %es
+ movw %dx,%ds
+ cld
+ rep movsb
+ pushw %cs
+ popw %ds
+ popw %cx
+ popw %es
+.endif
  movw %cx,sizes(%bx)
  xorw $2,tail
 discard:

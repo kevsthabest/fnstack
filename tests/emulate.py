@@ -9,6 +9,13 @@ from unicorn import x86_const as x
 
 u=Uc(UC_ARCH_X86,UC_MODE_16)
 u.mem_map(0,0x100000)
+upper='--upper' in sys.argv or '--old-upper' in sys.argv
+bridge=0x1200
+strategy=0x80
+allocated=False
+active=[]
+def conventional(seg,off,length):
+    return off+length<=65536 and 0x500<=seg*16+off<=0xa0000-length
 def reg(name,value=None):
     i=getattr(x,'UC_X86_REG_'+name)
     if value is None:return u.reg_read(i)
@@ -18,10 +25,28 @@ def run(start,stop):
     assert reg('CS')*16+reg('IP')==stop,(hex(reg('IP')),hex(reg('SP')))
 def pointer(seg,off):return reg(seg)*16+reg(off)
 def intr(u,n,_):
-    global mux,receiver,size,fail,exit_code,mux_seg
+    global mux,receiver,size,fail,exit_code,mux_seg,strategy,allocated,callback_seg
     a=reg('AX')
     if n==0x21:
-        if a==0x3d00:
+        if a in (0x5800,0x5801) or a>>8 in (0x48,0x49):
+            reg('EFLAGS',reg('EFLAGS')&~1)
+            if a==0x5800:reg('AX',strategy)
+            elif a==0x5801:strategy=reg('BX')
+            elif a>>8==0x48:
+                assert strategy==0 and not allocated and reg('BX')==191
+                if '--no-low' in sys.argv:
+                    reg('AX',8);reg('EFLAGS',reg('EFLAGS')|1)
+                else:
+                    allocated=True
+                    reg('AX',bridge)
+            elif reg('ES')==bridge:
+                assert allocated
+                allocated=False
+            else:
+                assert reg('ES')==0x1100
+                if '--env-error' in sys.argv:
+                    reg('AX',7);reg('EFLAGS',reg('EFLAGS')|1)
+        elif a==0x3d00:
             assert bytes(u.mem_read(pointer('DS','DX'),11))==b'FNTEST.KEY\0'
             reg('AX',5)
             reg('EFLAGS',reg('EFLAGS')&~1)
@@ -35,6 +60,10 @@ def intr(u,n,_):
             reg('ES',mux_seg);reg('BX',mux)
         elif a==0x352f:reg('ES',0x700);reg('BX',0)
         elif a>>8==0x4c:
+            if reg('CS')==base>>4:
+                # DOS frees blocks belonging to the exiting PSP (not on 31h).
+                assert not active
+                allocated=False
             exit_code=a&255
             u.emu_stop()
         elif a>>8==9:
@@ -45,7 +74,8 @@ def intr(u,n,_):
         elif a==0x2528:globals()['idle']=reg('DX')
         elif a==0x3560:reg('ES',0x800);reg('BX',0)
         elif a==0x252f:mux=reg('DX');mux_seg=reg('DS')
-        elif a==0x3100:
+        elif a in (0x3100,0x3101):
+            if a==0x3101:exit_code=1
             size=reg('DX')*16
             u.emu_stop()
         else:raise AssertionError(hex(a))
@@ -64,10 +94,29 @@ def intr(u,n,_):
     elif n==0x60:
         reg('EFLAGS',reg('EFLAGS')&~1)
         if a==0x201:
+            if (not conventional(reg('DS'),reg('SI'),2) or
+                    not conventional(reg('ES'),reg('DI'),1) or
+                    ('--reject-ip' in sys.argv and active)):
+                reg('DH',5);reg('EFLAGS',reg('EFLAGS')|1)
+                return
+            assert bytes(u.mem_read(pointer('DS','SI'),2)) == (b'\x08\x00' if active else b'\x08\x06')
+            callback_seg=reg('ES')
             receiver=reg('DI')
-            reg('AX',1)
-        elif a==0x600:u.mem_write(pointer('ES','DI'),mac)
+            active.append(len(active)+1)
+            reg('AX',active[-1])
+        elif a==0x300:
+            if '--release-error' in sys.argv:
+                reg('DH',13);reg('EFLAGS',reg('EFLAGS')|1)
+                return
+            assert reg('BX')==active.pop()
+        elif a==0x600:
+            assert conventional(reg('ES'),reg('DI'),6)
+            if '--reject-mac' in sys.argv or '--release-error' in sys.argv:
+                reg('DH',9);reg('EFLAGS',reg('EFLAGS')|1)
+                return
+            u.mem_write(pointer('ES','DI'),mac)
         elif a==0x400:
+            assert conventional(reg('DS'),reg('SI'),reg('CX'))
             out.append(bytes(u.mem_read(pointer('DS','SI'),reg('CX'))))
             if fail:
                 reg('DH',fail)
@@ -86,26 +135,44 @@ clock_step=0
 fail=False
 u.hook_add(UC_HOOK_INTR,intr)
 u.mem_write(0x8003,b'PKT DRVR')
-base=0x20000
+base=0xd0000 if upper and '--fallback' not in sys.argv else 0x20000
 for name in ['CS','DS','ES','SS']:reg(name,base>>4)
 reg('ESP',0xfffe)
-u.mem_write(base+256,Path('FNSTACK.COM').read_bytes())
+image_path='FNUPPER.COM' if '--upper' in sys.argv else 'FNSTACK.COM'
+u.mem_write(base+256,Path(image_path).read_bytes())
+paras=0x500 if '--small' in sys.argv else 0x1000
+u.mem_write(base+2,pack('<H',(base>>4)+paras))
+if upper:u.mem_write(base+0x2c,pack('<H',0x1100))
 tail=b' ' if '--freecom' in sys.argv else b''
 u.mem_write(base+128,bytes([len(tail)])+tail+b'\r')
 exit_code=None
 u.emu_start(base+256,0,count=50000)
+assert strategy==0x80
+if upper and '--release-error' in sys.argv:
+    assert exit_code==1 and allocated and active==[1,2] and 'mux' not in globals()
+    assert size>=len(Path(image_path).read_bytes())+256 and b'Reboot' in messages[-1]
+    print('PASS release failure retains callback and bridge')
+    sys.exit(0)
+if upper and any(k in sys.argv for k in ('--old-upper','--no-low','--reject-ip','--reject-mac','--fallback','--small','--env-error')):
+    assert exit_code==1 and not allocated and not active and 'mux' not in globals()
+    print('Expected install refusal:',b''.join(messages).decode().strip())
+    sys.exit(0)
 assert exit_code is None, (tail,exit_code,messages)
+assert allocated==upper and len(active)==2
+if upper:
+    assert messages[0]==b'FNUPPER PSP=D000 block=1000 low=1200 err=0000\r\n',messages
+    print(messages[0].decode().strip())
 print('TSR paragraphs',size//16,'bytes',size)
 assert size<=24576
-def invoke(addr,ax,interrupt=False):
-    reg('CS',base>>4)
+def invoke(addr,ax,interrupt=False,segment=None):
+    reg('CS',segment if segment is not None else base>>4)
     reg('SS',0x5000)
     reg('AX',ax)
     frame=pack('<HH',0x100,0x6000)+(b'\x02\x02' if interrupt else b'')
     reg('ESP',0xabcd0100-len(frame))
     u.mem_write(0x50100-len(frame),frame)
     saved=[reg(n) for n in ['EBX','ECX','EDX','ESI','DS']]
-    run(base+addr,0x60100)
+    run(reg('CS')*16+addr,0x60100)
     assert reg('SS')==0x5000 and reg('ESP')==0xabcd0100
     if ax in (0,1,0xd7f0,0xd7f1):assert saved==[reg(n) for n in ['EBX','ECX','EDX','ESI','DS']]
     return reg('AX')
@@ -113,14 +180,14 @@ def inject(f,full=False):
     reg('BX',1)
     reg('CX',len(f))
     reg('DS',0x6300)
-    invoke(receiver,0)
+    invoke(receiver,0,segment=callback_seg)
     if full:
         assert pointer('ES','DI')==0
         return
-    assert reg('ES')==base>>4
+    assert conventional(reg('ES'),reg('DI'),len(f))
     u.mem_write(pointer('ES','DI'),f)
     reg('DS',reg('ES'));reg('SI',reg('DI'))
-    invoke(receiver,1)
+    invoke(receiver,1,segment=callback_seg)
 def poll(start=False):
     return invoke(mux,0xd7f0 if start else 0xd7f1,True)
 def ck(b):
@@ -355,7 +422,7 @@ if '--launch' in sys.argv:
             reg(name,guest>>4)
         reg('ESP',0xfffe)
         u.mem_write(guest+128,bytes([len(tail)])+tail+b'\r')
-        u.mem_write(guest+256,Path('FNSTACK.COM').read_bytes())
+        u.mem_write(guest+256,Path(image_path).read_bytes())
         u.emu_start(guest+256,0,count=500000)
     def deliver(packet):
         assert exit_code is None and reg('CS')*16+reg('IP')==base+mux

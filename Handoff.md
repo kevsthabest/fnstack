@@ -50,8 +50,9 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Codex | 0.3q RC8 startup and guest evidence | agent/codex/phase0 | released |
 | 2026-12-16 | Luna | 0.3r–0.3t guest harness, DOOM and S6CHECK | agent/fnstack/qemu-guest-run | released · 66d8d81 |
 | 2026-12-16 | Codex | 0.5b Phase 0 decision report | agent/codex/phase0 | released |
+| 2026-12-16 | Codex | 0.3u LOADHIGH diagnosis | agent/codex/phase0 | released |
 
-| 2026-12-16 | Codex | 0.3u LOADHIGH diagnosis | agent/codex/phase0 | claimed |
+- LOADHIGH candidate available. See 0.3u and [bench steps](docs/loadhigh.md). Hardware confirmation pending.
 
 ## Phase 0 report · 0.5b · 2026-12-16
 
@@ -284,3 +285,22 @@ All five offline tests and media readback passed. No new local QEMU run.
 Next: [idle control and active game trial](docs/phase0-bench.md#fntime).
 Keep FNTIME out of production memory captures. Option 2 hardware and
 combined S6CHECK /M remain open. Keep consumers on hold.
+
+### 0.3u ATHPKT conventional-memory interface for LOADHIGH
+
+[Bench procedure](docs/loadhigh.md). Driver source rejects UMB addresses
+for packet arguments. Reproduced the stock COM refusal at D000h under
+a model of that restriction. This is a sufficient cause for failure
+when loaded high. The original hardware session did not capture CS or
+the driver's error code.
+
+Opt-in FNUPPER.COM SHA-256
+8be24e1051d5c847787594c335b3a37b72abb454de064d08752dcfbf28c745f6.
+Upper 24,256 plus conventional 3,056 = 27,312 bytes requested, excluding
+MCBs. This exceeds standalone guidance by 2,736 bytes. The unchanged
+low build remains the reference. No S6CHECK result inferred.
+Unicorn passed upper and low suites, RC8 FNWIFI accepted and refused
+cases, 600-frame train, /T, placement and allocation failure, handle
+cleanup, environment failure and failed-release retention.
+Next: clean hardware LH trial with current lease, placement line, /T
+and S6CHECK /M. No hardware, driver or profile changes made.
