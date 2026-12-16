@@ -51,6 +51,8 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Luna | 0.3r–0.3t guest harness, DOOM and S6CHECK | agent/fnstack/qemu-guest-run | released · 66d8d81 |
 | 2026-12-16 | Codex | 0.5b Phase 0 decision report | agent/codex/phase0 | released |
 
+| 2026-12-16 | Codex | 0.3u LOADHIGH diagnosis | agent/codex/phase0 | claimed |
+
 ## Phase 0 report · 0.5b · 2026-12-16
 
 **Recommendation: GO for FNSTACK as the basis for FNIPX repair and
