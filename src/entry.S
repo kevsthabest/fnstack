@@ -172,10 +172,18 @@ mux:
  jb unsupported
  cmpb $0x13,%al
  jbe api
+ cmpb $0x20,%al
+ jb unsupported
+ cmpb $0x23,%al
+ jbe api
  cmpb $0xf2,%al
  je service
  cmpb $0xf0,%al
- je service
+ jne private_poll
+ cmpw $0,%cs:stream_owner
+ jne busy_error
+ jmp service
+private_poll:
  cmpb $0xf1,%al
  je service
  movw $0xff01,%ax

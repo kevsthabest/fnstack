@@ -37,7 +37,7 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Codex | 0.3d FreeDOS and QEMU availability check | agent/codex/phase0 | released |
 | 2026-12-16 | Codex | 0.3e registration and deferred UDP receive | agent/codex/phase0 | released |
 | 2026-12-16 | Codex | 0.3f nonblocking UDP send and peer resolution | agent/codex/phase0 | released |
-| 2026-12-16 | Codex | 0.3g public TCP client API | agent/codex/phase0 | active |
+| 2026-12-16 | Codex | 0.3g public TCP client API | agent/codex/phase0 | released |
 
 ## Open items
 
@@ -104,3 +104,7 @@ INT 21h/31h requested 1,320 paragraphs (21,120 bytes). Standalone target
 margin 3,456 bytes. Combined footprint unknown. HOLD for consumers until
 FreeDOS/QEMU, live server, Option 2 and S6CHECK /M evidence. No staging,
 profile edits or hardware tests.
+
+### 0.3g public TCP client API
+
+Unicorn executed INT 2Fh D720–D723 against a scripted peer on port 8022. PASS short send, partial ACK and suffix retransmission, duplicate data, sequence wrap, partial receive, UDP in parallel, FIN, stale handle and reset. Bench HEALTH still passed. One 256-byte window each way. 1,440 paragraphs. SHA-256 3aa4f600c80f49815bca596788e23ddfca8b3026579c57316c1947d92b31ddbd. Zero-timeout calls at this checkpoint.

@@ -5,7 +5,7 @@ installation response with a different signature is a collision. Fail
 installation. Other multiplex IDs chain to the prior handler. Verify D7h on
 the target boot before approving the allocation.
 
-The spike supports query, registration, status and one UDP socket with a two-entry FIFO and optional callback. Capabilities are 0007h. Only zero-timeout send and receive are implemented. A send with no current neighbor emits ARP and returns FF06h. Retry after servicing DOS idle. FNSTACK retains no send buffer on return. ARP expires after 540 approximate BIOS ticks. No IP broadcast or off-peer send is accepted. The configured peer is fixed. Local port 8024 is reserved. A matching
+The spike supports query, registration, status and one UDP socket with a two-entry FIFO and optional callback. One TCP stream can coexist with UDP. Capabilities are 000Fh. Only zero-timeout send and receive are implemented. A send with no current neighbor emits ARP and returns FF06h. Retry after servicing DOS idle. FNSTACK retains no send buffer on return. ARP expires after 540 approximate BIOS ticks. No IP broadcast or off-peer send is accepted. The configured peer is fixed. Local port 8024 is reserved. A matching
 query establishes presence. Consumers must check capabilities before use.
 All unspecified functions return FF01h. Preserve registers except outputs,
 including SS:ESP and segment registers. Caller flags survive IRET. No DOS
@@ -27,6 +27,17 @@ interrupts. No pointers retained except registered callback addresses.
 | 21 / 22 | TCP send / receive | BX token, CX handle, request buffer. Return byte count. Short transfers allowed. |
 | 23 | TCP close | BX token, CX handle, request timeout. Release on completion or timeout. |
 | F0 / F1 | private test start / poll | AX=0 pending, 1 complete, 2 failed. F0 resets the test. F1 services at most one queued frame. |
+
+### TCP progress
+
+The registered owner repeats connect with the same peer and port after
+FF06h until CX returns a handle on success. Only that owner may poll the
+pending open. A second stream is refused. Send copies up to 256 bytes
+and honors the peer window. Offset 18 reports bytes accepted, even if
+delivery still needs an ACK. Receive drains a fixed 256-byte window.
+Retry close on FF06h. A successful close or terminal close error retires
+the handle. Drain received bytes before closing. The private /T test
+cannot start while the public stream is allocated.
 
 ### Request layout and errors
 

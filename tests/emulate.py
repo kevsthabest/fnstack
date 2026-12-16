@@ -263,3 +263,55 @@ u.mem_write(0x46c,pack('<I',2540))
 assert send_udp(b'expired')==0xff06
 assert api(0x11,1,handle)==0 and api(3,1)==0
 print('PASS UDP send, MTU, peer filter, ARP miss/expiry, checksum and link error')
+
+def stream_request(n=256,wait=0):
+    u.mem_write(0x63100,pack('<HHHH4sHHHHI',24,wait,0,8022,remote,
+                            0x300,0x6300,n,0,0))
+def segment(seq,ack,flags,data=b'',window=256):
+    return frame(6,pack('!HHIIBBHHH',8022,port,seq&0xffffffff,ack,80,flags,window,0,0)+data)
+def connect_stream():
+    global port
+    stream_request()
+    assert api(0x20,2)==0xff06
+    inject(mac+peer+bytes.fromhex('08060001080006040002')+peer+remote+mac+ip)
+    assert api(0x20,2)==0xff06
+    port,dest,seq=unpack('!HHI',out[-1][34:42])
+    assert dest==8022 and out[-1][47]==2
+    inject(segment(0xfffffffe,seq+1,18,window=7))
+    assert api(0x20,2)==0 and out[-1][47]==16
+    return reg('CX'),seq+1
+assert api(2,0,2)==0
+assert api(2,0,1)==0
+request()
+assert api(0x10,1)==0
+udp_id=reg('CX')
+conn,seq=connect_stream()
+assert api(0x20,2)==0xff05 and api(3,2)==0xff02
+assert api(0x22,1,conn)==0xff04 and api(0x22,2,conn)==0xff06
+u.mem_write(0x63300,b'abcdefgh')
+assert api(0x21,2,conn)==0
+assert u.mem_read(0x63112,2)==pack('<H',7) and out[-1][54:]==b'abcdefg'
+assert api(0x21,2,conn)==0xff06
+inject(segment(0xffffffff,seq+3,16))
+assert api(0x22,2,conn)==0xff06 and out[-1][54:58]==b'defg'
+retry=out[-1]
+u.mem_write(0x46c,pack('<I',2560))
+assert api(0x22,2,conn)==0xff06 and out[-1]==retry
+deliver(b'parallel')
+request()
+assert api(0x13,1,udp_id)==0 and u.mem_read(0x63300,8)==b'parallel'
+stream_request(3)
+inject(segment(0xffffffff,seq+7,24,b'abcdef'))
+assert api(0x22,2,conn)==0 and u.mem_read(0x63300,3)==b'abc'
+inject(segment(0xffffffff,seq+7,24,b'abcdef'))
+assert api(0x22,2,conn)==0 and u.mem_read(0x63300,3)==b'def'
+assert api(0x22,2,conn)==0xff06
+assert api(0x23,2,conn)==0xff06 and out[-1][47]==17
+inject(segment(5,seq+8,17))
+assert api(0x23,2,conn)==0
+assert api(0x22,2,conn)==0xff04
+conn,seq=connect_stream()
+inject(segment(0xffffffff,seq,20))
+assert api(0x22,2,conn)==0xff09 and api(0x23,2,conn)==0xff09
+assert api(3,2)==0 and api(0x11,1,udp_id)==0 and api(3,1)==0
+print('PASS public TCP open, partial ACK, retry, short I/O, wrap, concurrent UDP, FIN and RST')
