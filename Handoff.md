@@ -46,6 +46,8 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Codex | 0.3m redirected tail and RC8 HEALTH bench | agent/codex/phase0 | released |
 | 2026-12-16 | Codex | 0.3n game callback measurement and RC8 COM pair | agent/codex/phase0 | released |
 
+| 2026-12-16 | Codex | 0.3o independent FreeDOS pair runner | agent/codex/phase0 | claimed |
+
 ## Open items
 
 - D7h reserved per contract. Verify on the target profile.
