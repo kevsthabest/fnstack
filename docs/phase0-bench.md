@@ -79,3 +79,35 @@ No host credentials or network sockets are accessed. Ethernet frames
 pass between packet callbacks. FNWIFI generates its own HEALTH counters.
 DOS, BIOS, scheduling and packet drivers are simulated. The live
 independent FreeDOS test in the README remains required.
+
+
+## Independent FreeDOS pair (0.3o)
+
+Use Linux, Python 3.10+ and qemu-system-i386 with ISA NE2000 support.
+Start from the phase0 branch in the repo root. The 0.3l guest floppy
+can supply the boot sector, KERNEL.SYS, COMMAND.COM and NE2000.COM.
+Supply the unmodified RC8 FNWIFI.COM separately. If the driver is absent
+from the root, append --driver PATH_TO_NE2000.COM. The matching file is
+[FREEDOS/DRIVERS/CRYNWR/NE2000.COM](https://github.com/kevsthabest/dynabook-freedos/blob/12275cef11de5921a231087393ad10738d138129/FREEDOS/DRIVERS/CRYNWR/NE2000.COM).
+The FDNET copy has a different hash.
+
+    python3 tests/guest/test_pair.py
+    python3 tests/guest/pair.py guest.img FNWIFI.COM --check
+    python3 tests/guest/pair.py guest.img FNWIFI.COM > pair-result.json
+
+Use only a trusted 1.44 MiB FAT12 FreeDOS source. The runner reads
+the original and rebuilds both floppies from a file allowlist. It pins
+the driver, client and RC8 binary hashes. It ignores the original startup
+files and creates a new disposable test key per run. The temporary FAT
+volume contains only test files. No external network, host NIC, privileged
+tap device or production credentials are needed. Each guest uses its own
+socket endpoint, MAC and packet driver. Server readiness is checked from
+VGA text via QMP. The client runs direct redirected install, status and
+FNLOGIN. This does not run the separate /T echo fixture.
+
+Only accept exit 0 with result PASS, server_ready true, the expected
+client messages and the validated 13 counters. MEDIA ONLY confirms file
+readback and hashes. It says nothing about guest boot or traffic.
+Retain the JSON from a successful full run and record the tested commit.
+The client image hash changes with the random key. Temporary disks are
+removed on exit. Keep any interrupted run's temp files private.

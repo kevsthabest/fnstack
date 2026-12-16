@@ -7,7 +7,7 @@ before starting it; leave the result here when you stop.
 
 - Specs locked: FNSTACK v0.4 (SPEC.md), FNDRIVE v0.7, FNIPX v0.1 — all
   owner decisions ruled (see SPEC §8 / FNDRIVE §9).
-- Phase 0 through 0.3n. Direct guest PASS on 0.3k. RC8 COM-to-COM and timing monitor PASS under Unicorn. Live DOS verification pending.
+- Phase 0 through 0.3o. Direct guest PASS on 0.3k. RC8 COM-to-COM and timing monitor PASS under Unicorn. Live DOS verification pending.
 - Sibling repos: `kevsthabest/fndrive`, `kevsthabest/fnipx`. FerricNet
   itself lives in `kevsthabest/dynabook-agentd`; the drivers lineage is
   `kevsthabest/ferric-drivers`.
@@ -45,8 +45,7 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Luna | 0.3l direct FreeCOM | agent/fnstack/qemu-guest-run | released · 3a8cb96 |
 | 2026-12-16 | Codex | 0.3m redirected tail and RC8 HEALTH bench | agent/codex/phase0 | released |
 | 2026-12-16 | Codex | 0.3n game callback measurement and RC8 COM pair | agent/codex/phase0 | released |
-
-| 2026-12-16 | Codex | 0.3o independent FreeDOS pair runner | agent/codex/phase0 | claimed |
+| 2026-12-16 | Codex | 0.3o independent FreeDOS pair runner | agent/codex/phase0 | released |
 
 ## Open items
 
@@ -195,3 +194,15 @@ cases, simulated fixture, host RC8 and build/format checks passed.
 No local QEMU executable on PATH and WSL returned E_ACCESSDENIED.
 Next run independent FreeDOS, redirected logging and idle/game control.
 Option 2 and combined measurements remain open. No consumer work.
+
+### 0.3o independent FreeDOS pair runner
+
+[Instructions](docs/phase0-bench.md#independent-freedos-pair-03o).
+MEDIA ONLY. Built disposable disks, verified every floppy file, and
+checked the four binary pins. Server floppy SHA-256
+ee3ed1db2cf45ddad349530d3b253f51104a8a27fcfb2a97aa4d737d31ade800.
+Client hash varies by run. Offline FAT, batch and log checks passed.
+Unicorn FNWIFI DIAG passed again. No QEMU or hardware claim.
+Next claim is to run tests/guest/pair.py on the Linux guest host with
+the existing 0.3l boot floppy and RC8 FNWIFI.COM. Capture pair-result.json.
+The game, Option 2 and combined footprint gates remain open.
