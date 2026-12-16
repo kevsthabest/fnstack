@@ -49,6 +49,8 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Luna | 0.3p independent FreeDOS pair | agent/fnstack/qemu-guest-run | released · d00c3c5 |
 | 2026-12-16 | Codex | 0.3q RC8 startup and guest evidence | agent/codex/phase0 | released |
 
+| 2026-12-16 | Codex | 0.5b Phase 0 decision report | agent/codex/phase0 | claimed |
+
 ## Open items
 
 - D7h reserved per contract. Verify on the target profile.
