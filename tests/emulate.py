@@ -613,6 +613,21 @@ fail=12
 assert send_udp(b'loss')==0xff0a and len(out)==before+1
 u.mem_write(0x46c,pack('<I',2540))
 assert send_udp(b'expired')==0xff06
+inject(mac+peer+bytes.fromhex('08060001080006040002')+peer+remote+mac+ip)
+invoke(idle,0x1234,True)
+assert send_udp(b'resolved')==0 and out[-1][34:38]==pack('!HH',213,9876)
+assert api(0x11,1,handle)==0
+request()
+u.mem_write(0x63104,pack('<H',8025))
+assert api(0x10,1)==0
+handle=reg('CX')
+for payload in (b'first',b'second'):
+    request(len(payload))
+    u.mem_write(0x63106,pack('<H',213)+remote)
+    u.mem_write(0x63300,payload)
+    assert api(0x12,1,handle)==0
+    assert out[-1][34:38]==pack('!HH',8025,213)
+print('PASS stable UDP source across ARP renewal and explicit rebind to 8025')
 assert api(0x11,1,handle)==0 and api(3,1)==0
 print('PASS UDP send, MTU, peer filter, ARP miss/expiry, checksum and link error')
 
@@ -747,4 +762,3 @@ invoke(idle,0x1234,True)
 assert len(out)==before+1 and out[-1][20:22]==bytes([0,2])
 assert api(0x11,1,ud)==0 and api(3,1)==0
 print('PASS BIOS tick scheduling, same-tick suppression, chained return and RX-only delivery')
-

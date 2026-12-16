@@ -15,7 +15,7 @@ interrupts. No pointers retained except registered callback addresses.
 | AL (hex) | Operation | Input and result |
 | --- | --- | --- |
 | 00 | query | AX=D7FFh, BX=4E46h, CX=5453h, DX=0100h (major/minor), SI=resident paragraphs including PSP |
-| 01 | capabilities | BX bitmap on success, bits 0–3 registration, UDP, deferred callbacks, TCP. FF01h means none. |
+| 01 | capabilities | BX bitmap on success, bits 0â€“3 registration, UDP, deferred callbacks, TCP. FF01h means none. |
 | 02 | register | CX=1 FNIPX or 2 FNDRIVE. Return BX nonzero consumer token. Reject duplicates. |
 | 03 | unregister | BX token. All handles must be closed. |
 | 04 | status | BX returns registered bitmap, bit 0 FNIPX, bit 1 FNDRIVE. |
@@ -27,6 +27,14 @@ interrupts. No pointers retained except registered callback addresses.
 | 21 / 22 | TCP send / receive | BX token, CX handle, request buffer. Return byte count. Short transfers allowed. |
 | 23 | TCP close | BX token, CX handle, request timeout. Release on completion or timeout. |
 | F0 / F1 | private test start / poll | AX=0 pending, 1 complete, 2 failed. F0 resets the test. F1 services at most one queued frame. |
+
+### UDP endpoint lifetime
+
+D710 binds the requested local port until D711 closes that handle.
+D712 uses the bound source port on every send, including after ARP
+refresh. Changing the destination port does not rebind the socket.
+For IPXNET, keep the same handle open throughout registration and play.
+The observed local port 8025 and relay port 213 are distinct.
 
 ### TCP progress
 
@@ -67,8 +75,8 @@ accepted bytes. A timeout never implicitly resubmits accepted data.
 
 ### Bounded foreground calls
 
-AL=12h, 13h and 20h�23h use the timeout word. Zero makes one attempt.
-Values 1�32767 wait inline until progress, an error, expiry, or 32,768
+AL=12h, 13h and 20h–23h use the timeout word. Zero makes one attempt.
+Values 1–32767 wait inline until progress, an error, expiry, or 32,768
 attempts, whichever occurs first. The attempt limit can end a long wait
 early. Tick deltas account for BIOS midnight. The block is private to the
 caller during the call. The wrapper temporarily zeroes and restores the

@@ -7,7 +7,7 @@ before starting it; leave the result here when you stop.
 
 - Specs locked: FNSTACK v0.4 (SPEC.md), FNDRIVE v0.7, FNIPX v0.1 — all
   owner decisions ruled (see SPEC §8 / FNDRIVE §9).
-- Phase 0 report 0.5b below supersedes earlier status notes. FNIPX repair recommended. Combined acceptance pending.
+- See 0.5c for the current decision. LOADHIGH and IPXNET registration passed on hardware. Full combined qualification remains open.
 - Sibling repos: `kevsthabest/fndrive`, `kevsthabest/fnipx`. FerricNet
   itself lives in `kevsthabest/dynabook-agentd`; the drivers lineage is
   `kevsthabest/ferric-drivers`.
@@ -51,12 +51,48 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Luna | 0.3r–0.3t guest harness, DOOM and S6CHECK | agent/fnstack/qemu-guest-run | released · 66d8d81 |
 | 2026-12-16 | Codex | 0.5b Phase 0 decision report | agent/codex/phase0 | released |
 | 2026-12-16 | Codex | 0.3u LOADHIGH diagnosis | agent/codex/phase0 | released |
+| 2026-12-16 | Luna | 0.3v FNUPPER hardware PASS | agent/fnstack/qemu-guest-run | released · 8ca0ef0 |
+| 2026-12-16 | Codex | 0.5c LOADHIGH qualification review | agent/codex/phase0 | released |
 
-| 2026-12-16 | Codex | 0.5c LOADHIGH qualification review | agent/codex/phase0 | claimed |
+## Phase 0 decision update · 0.5c · 2026-12-16
 
-- LOADHIGH candidate available. See 0.3u and [bench steps](docs/loadhigh.md). Hardware confirmation pending.
+**GO for the shared stack and FNUPPER as the preferred Option 6
+integration build. HOLD final combined acceptance.** The results support
+moving to the separately authorized FNDRIVE integration stage. Keep the
+low build as a fallback. No boot default, deployment or merge is implied.
 
-## Phase 0 report · 0.5b · 2026-12-16
+[0.3v hardware trial](https://github.com/kevsthabest/fnstack/blob/8ca0ef0/Handoff.md)
+confirms LH, PSP D008, block 0FF8, conventional segment 0681 and both
+peer passes with ATHPKT. Configured FNUBENCH.COM SHA-256
+3594640f27fee14c3ed1c7fc04e316693fe86bc33f338e4619a76133b6e67c33
+was reproduced locally, as was the 0.3t configured low image.
+MEM /C was not captured. S6CHECK /M measures the largest free block.
+
+| Boot | Baseline | Resident | Change |
+|---|---:|---:|---:|
+| 0.3t low stack | 611 KiB | 588 KiB | −23 KiB |
+| 0.3v upper stack | 611 KiB | 608 KiB | −3 KiB |
+| FNIPX retest with stack and shim | unavailable | 602 KiB | unknown |
+
+The 20 KiB improvement compares different boots. The upper build still
+requests 24,256 upper plus 3,056 conventional bytes before MCBs. This
+exceeds the 24 KiB design target by 2,736 bytes. The memory tradeoff is
+worthwhile for conventional space, subject to the full §4 test.
+
+[FNIPX hardware retest](https://github.com/kevsthabest/fnipx/blob/b5608ade286f98c0eca382b5d1c2cde50888440c/Handoff.md)
+confirms relay registration from port 8025 on Option 6. The record does
+not identify the exact stack variant or a same-boot stack-only reading.
+Do not derive shim cost by subtraction. Failure cleanup is regression
+tested only. The [UDP contract](docs/api-contract.md#udp-endpoint-lifetime)
+now records source port stability. Emulator suites passed on both builds.
+
+Next capture S6CHECK /M and MEM /C at baseline and after each LH step
+in one clean boot with AGENTD stopped and FNTIME absent. Record hashes
+and placement. Qualify FNSTACK, FNIPX and FNDRIVE together with IPX
+play from the mapped drive. A relay registration does not cover §5
+multiplayer acceptance. Retain the fallback ladder in 0.5b if memory misses.
+
+## Historical Phase 0 report · 0.5b · 2026-12-16
 
 **Recommendation: GO for FNSTACK as the basis for FNIPX repair and
 integration testing. HOLD combined acceptance and FNDRIVE rollout.**

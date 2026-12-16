@@ -1,5 +1,9 @@
 # FNSTACK LOADHIGH trial
 
+[Option 6 hardware PASS](https://github.com/kevsthabest/fnstack/blob/8ca0ef0/Handoff.md)
+on 2026-12-16. The largest free block went from 611 to 608 KiB and
+both TCP and UDP passed. Capture MEM /C during the combined trial.
+
 The stock FNSTACK.COM remains the known low-load build. FNUPPER.COM
 is a separate test build. It refuses a fresh low install. If a stack
 is already present, a bare invocation only queries it. Start clean.
