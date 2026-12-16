@@ -32,6 +32,7 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Codex | 0.4a emulator size measurement | agent/codex/phase0 | released · 35b1589 |
 | 2026-12-16 | Codex | 0.5a interim report | agent/codex/phase0 | released · 35b1589 |
 | 2026-12-16 | Codex | 0.1b locate RC8 and verify HEALTH definition | agent/codex/phase0 | released |
+| 2026-12-16 | Codex | 0.3b RC8 callback and ACK retry parity | agent/codex/phase0 | active |
 
 ## Open items
 
