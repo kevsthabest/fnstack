@@ -399,8 +399,9 @@ hardware printed "FNSTACK spike installed." with no INT60 conflict.
   summaries: 600 in 60.234 s / 60.218 s / 60.250 s, longest host
   intervals 0.110-0.125 s.
 - DOOM run (boot 3, DOOM shareware, Knee-Deep in the Dead,
-  single-player from C:\GAMES\DOOM, THROTTLE 0 per brief; sound
-  settings not recorded): FNT1 00000259 00000001 00000258 00000000
+  single-player from C:\GAMES\DOOM, THROTTLE 0; audio per the owner:
+  SFX Sound Blaster, music MIDI, on Option 6's default ALi setup —
+  the live ALILIVE stack with its SC55 default bank): FNT1 00000259 00000001 00000258 00000000
   00000001 00000000 0011D7E9 0011DC9E 00000003 00000000 — total 601
   (600 unique + 1 duplicate), first 1, highest 600, skipped 0,
   invalid 0, delivery span 1,205 ticks (~66 s), peak gap 3 ticks,
