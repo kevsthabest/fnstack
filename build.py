@@ -1,0 +1,13 @@
+import pathlib, subprocess, hashlib, os
+P=pathlib.Path
+tc="+nightly-2026-11-20"
+def rust(*args):
+    return subprocess.check_output(["rustc",tc,*args],text=True).strip()
+host=rust("-vV").split("host: ")[1].splitlines()[0]
+tools=P(rust("--print","sysroot"))/"lib/rustlib"/host/"bin"
+env=dict(os.environ,RUSTFLAGS="-C relocation-model=static -C link-arg=-Tlink.ld -C link-arg=--no-pie")
+subprocess.run(["cargo",tc,"build","--release","-Zbuild-std=core","-Zbuild-std-features=compiler-builtins-mem","-Zjson-target-spec","--target","dos.json"],env=env,check=True)
+elf="target/dos/release/fnstack"
+subprocess.run([tools/"llvm-objcopy","-O","binary",elf,"FNSTACK.COM"],check=True)
+b=P("FNSTACK.COM").read_bytes()
+print(len(b),hashlib.sha256(b).hexdigest())
