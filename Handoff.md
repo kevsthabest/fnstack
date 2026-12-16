@@ -26,7 +26,12 @@ before starting it; leave the result here when you stop.
 
 | Date | Who | Step claimed | Branch | State |
 |---|---|---|---|---|
-| 2026-12-16 | Codex | Phase 0 audit, ABI, prototype, measurement and report | agent/codex/phase0 | emulator pass, bench pending |
+| 2026-12-16 | Codex | 0.1 RC6 reuse audit | agent/codex/phase0 | released · 35b1589 |
+| 2026-12-16 | Codex | 0.2 ABI contract | agent/codex/phase0 | released · 35b1589 |
+| 2026-12-16 | Codex | 0.3a resident fixture and emulator tests | agent/codex/phase0 | released · 35b1589 |
+| 2026-12-16 | Codex | 0.4a emulator size measurement | agent/codex/phase0 | released · 35b1589 |
+| 2026-12-16 | Codex | 0.5a interim report | agent/codex/phase0 | released · 35b1589 |
+| 2026-12-16 | Codex | 0.1b locate RC8 and verify HEALTH definition | agent/codex/phase0 | active |
 
 ## Open items
 
