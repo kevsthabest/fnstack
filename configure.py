@@ -31,11 +31,26 @@ def configure(image, lease, peer):
             + gateway.packed + image[start + 16:])
 
 
+def configure_probe(image, peer):
+    marker = b"FNPROBE1" + bytes.fromhex("1800b4000000571f")
+    if image.count(marker) != 1:
+        raise ValueError("Unexpected probe image")
+    start = image.index(marker) + len(marker)
+    if image[start:start+4] != IPv4Address("192.0.2.1").packed:
+        raise ValueError("Expected original probe")
+    return image[:start] + IPv4Address(peer).packed + image[start+4:]
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("lease", type=Path)
     p.add_argument("peer")
+    p.add_argument("--probe", action="store_true", help="also prepare FNLOGIN.COM for a dedicated RC8 test server")
     args = p.parse_args()
     data = configure(Path("FNSTACK.COM").read_bytes(), args.lease.read_text(), args.peer)
+    if args.probe:
+        probe = configure_probe(Path("FNPROBE.COM").read_bytes(), args.peer)
+        Path("FNLOGIN.COM").write_bytes(probe)
+        print("FNLOGIN.COM", hashlib.sha256(probe).hexdigest())
     Path("FNBENCH.COM").write_bytes(data)
     print("FNBENCH.COM", hashlib.sha256(data).hexdigest())

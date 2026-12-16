@@ -60,3 +60,42 @@ both TCP PASS and UDP PASS on the host and success in DOS. Save both logs,
 image hash and memory captures. Reboot to unload. The fixture models RC8 HEALTH after login using synthetic counters. It uses TCP
 8023 and UDP 8024. It cannot certify the FerricNet server. Do not advance
 to the Option 2 bench until the guest test passes.
+
+### Authenticated RC8 bench
+
+Run the following from the repo root after building. The last three
+commands require the external FerricNet RC8 source tree and rustc.
+
+    python tests/emulate.py --launch --freecom --redirect
+    python tests/emulate.py --probe ok
+    python tests/rc8.py PATH_TO_FERRIC_NET_RC8
+    python tests/emulate.py --rc8
+    python tests/emulate.py --rc8 --denied
+
+Other --probe modes are banner, key, denied, root and invalid. The
+--rc8 harness links RC8 wire, TCP and Agent source into a host process.
+It exchanges frames over pipes with the COMs in Unicorn. ARP and DOS
+file I/O are emulated. The disk and DIAG numbers are synthetic.
+
+For live qualification use two isolated DOS systems. Run stock RC8
+FNWIFI with DIAG enabled on the server only. Allow the client's IP.
+Use a disposable test profile. AUTH sends the key in clear text and
+copies may remain in packet buffers. Never use a production key or
+commit credentials, raw captures or private profiles.
+
+    python configure.py LEASE.CFG SERVER_IP --probe
+
+On the client copy the matching FNBENCH.COM and FNLOGIN.COM into a
+private bench folder. Supply the disposable server test key there as
+FNTEST.KEY (32 ASCII hex digits, no newline). Boot with the packet
+driver only, without AGENTD or another IP stack. Run FNBENCH.COM to
+install, then FNLOGIN.COM. This transient probe borrows registration
+slot 2 on an otherwise idle stack. It checks the RC8 WiFi banner,
+AUTH, PWD and all 13 HEALTH fields, then closes and unregisters.
+Require exit 0 and a 200 H1 line. Record both configured hashes,
+redacted server results and the client output. Reboot and retire the
+test key. The separate /T exercise uses the scripted peer only.
+
+See [Phase 0 bench instructions](docs/phase0-bench.md) for FNTIME.COM,
+the game timing control and the two-machine Unicorn test using the RC8
+DOS server binary.
