@@ -37,11 +37,12 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Codex | 0.3d FreeDOS and QEMU availability check | agent/codex/phase0 | released |
 | 2026-12-16 | Codex | 0.3e registration and deferred UDP receive | agent/codex/phase0 | released |
 | 2026-12-16 | Codex | 0.3f nonblocking UDP send and peer resolution | agent/codex/phase0 | released |
+| 2026-12-16 | Codex | 0.3g public TCP client API | agent/codex/phase0 | active |
 
 ## Open items
 
 - D7h reserved per contract. Verify on the target profile.
-- Open for claim: guest QEMU run, authenticated server exchange, general TCP API, nonzero timeouts and game-time callback scheduling. No active claims.
+- Open for claim: guest QEMU run, authenticated server exchange, general TCP API, nonzero timeouts and game-time callback scheduling.
 - Phase 0 go/no-go after measurement — owner's call on the report.
 
 ## Historical baseline at 35b1589, 2026-12-16
