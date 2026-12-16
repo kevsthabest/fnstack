@@ -38,6 +38,7 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Codex | 0.3e registration and deferred UDP receive | agent/codex/phase0 | released |
 | 2026-12-16 | Codex | 0.3f nonblocking UDP send and peer resolution | agent/codex/phase0 | released |
 | 2026-12-16 | Codex | 0.3g public TCP client API | agent/codex/phase0 | released |
+| 2026-12-16 | Codex | 0.3h bounded waits and game-time delivery | agent/codex/phase0 | active |
 
 ## Open items
 
