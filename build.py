@@ -12,3 +12,4 @@ subprocess.run([tools/"llvm-objcopy","-O","binary",elf,"FNSTACK.COM"],check=True
 b=P("FNSTACK.COM").read_bytes()
 print(len(b),hashlib.sha256(b).hexdigest())
 subprocess.run([tools/"llvm-objcopy","-O","binary","target/dos/release/fnprobe","FNPROBE.COM"],check=True)
+subprocess.run([tools/"llvm-objcopy","-O","binary","target/dos/release/fntime","FNTIME.COM"],check=True)

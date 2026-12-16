@@ -95,3 +95,7 @@ AUTH, PWD and all 13 HEALTH fields, then closes and unregisters.
 Require exit 0 and a 200 H1 line. Record both configured hashes,
 redacted server results and the client output. Reboot and retire the
 test key. The separate /T exercise uses the scripted peer only.
+
+See [Phase 0 bench instructions](docs/phase0-bench.md) for FNTIME.COM,
+the game timing control and the two-machine Unicorn test using the RC8
+DOS server binary.

@@ -7,7 +7,7 @@ before starting it; leave the result here when you stop.
 
 - Specs locked: FNSTACK v0.4 (SPEC.md), FNDRIVE v0.7, FNIPX v0.1 — all
   owner decisions ruled (see SPEC §8 / FNDRIVE §9).
-- Phase 0 through 0.3m. Direct guest PASS on 0.3k. RC8 host process PASS with synthetic DIAG. Live DOS verification pending.
+- Phase 0 through 0.3n. Direct guest PASS on 0.3k. RC8 COM-to-COM and timing monitor PASS under Unicorn. Live DOS verification pending.
 - Sibling repos: `kevsthabest/fndrive`, `kevsthabest/fnipx`. FerricNet
   itself lives in `kevsthabest/dynabook-agentd`; the drivers lineage is
   `kevsthabest/ferric-drivers`.
@@ -44,8 +44,7 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Codex | 0.3k FreeCOM tail regression | agent/codex/phase0 | released |
 | 2026-12-16 | Luna | 0.3l direct FreeCOM | agent/fnstack/qemu-guest-run | released · 3a8cb96 |
 | 2026-12-16 | Codex | 0.3m redirected tail and RC8 HEALTH bench | agent/codex/phase0 | released |
-
-| 2026-12-16 | Codex | 0.3n game callback measurement harness | agent/codex/phase0 | claimed |
+| 2026-12-16 | Codex | 0.3n game callback measurement and RC8 COM pair | agent/codex/phase0 | released |
 
 ## Open items
 
@@ -172,3 +171,25 @@ returned 530. In the denial trace the server stopped replying after
 its FIN was acknowledged. The client's bounded close released the slot.
 No live DOS DIAG, game, hardware or combined memory pass claimed.
 Keep consumers on hold.
+
+### 0.3n timing monitor and RC8 binary pair
+
+[Bench instructions and interpretation](docs/phase0-bench.md).
+Unchanged 0.3m stack and probe. FNTIME.COM SHA-256
+dacab7ee2764dfed1ad8d71aee26ead47607c47dd663407149471aa2ec61264d.
+Unicorn measured 2,256 bytes requested for the separate test monitor.
+Simulated train FNT1 00000258 00000001 00000258 00000000 00000000
+00000000 00000064 000004A6 00000002 00000000. Midnight, same-tick,
+gap, late, invalid and idle cases passed. No real game timing claim.
+
+Two separate Unicorn machines executed FNSTACK + FNPROBE against the
+unmodified RC8 FNWIFI.COM. AUTH, PWD and HEALTH passed. Server counters
+[12,12,5,1,0,0,1,0,0,0,0,3208,0] came from the running COM.
+Wrong test key returned 530 and DIAG disabled returned 550. Both clients
+exited with failure and released their registration as expected.
+Standard emulator, launch and redirected launch, six scripted probe
+cases, simulated fixture, host RC8 and build/format checks passed.
+
+No local QEMU executable on PATH and WSL returned E_ACCESSDENIED.
+Next run independent FreeDOS, redirected logging and idle/game control.
+Option 2 and combined measurements remain open. No consumer work.

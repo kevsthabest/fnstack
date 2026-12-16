@@ -18,7 +18,7 @@ def run(start,stop):
     assert reg('CS')*16+reg('IP')==stop,(hex(reg('IP')),hex(reg('SP')))
 def pointer(seg,off):return reg(seg)*16+reg(off)
 def intr(u,n,_):
-    global mux,receiver,size,fail,exit_code
+    global mux,receiver,size,fail,exit_code,mux_seg
     a=reg('AX')
     if n==0x21:
         if a==0x3d00:
@@ -32,7 +32,7 @@ def intr(u,n,_):
             reg('EFLAGS',reg('EFLAGS')&~1)
         elif a>>8==0x3e:reg('EFLAGS',reg('EFLAGS')&~1)
         elif a==0x352f and 'mux' in globals():
-            reg('ES',base>>4);reg('BX',mux)
+            reg('ES',mux_seg);reg('BX',mux)
         elif a==0x352f:reg('ES',0x700);reg('BX',0)
         elif a>>8==0x4c:
             exit_code=a&255
@@ -44,7 +44,7 @@ def intr(u,n,_):
         elif a==0x3528:reg('ES',0x700);reg('BX',0x10)
         elif a==0x2528:globals()['idle']=reg('DX')
         elif a==0x3560:reg('ES',0x800);reg('BX',0)
-        elif a==0x252f:mux=reg('DX')
+        elif a==0x252f:mux=reg('DX');mux_seg=reg('DS')
         elif a==0x3100:
             size=reg('DX')*16
             u.emu_stop()
@@ -57,9 +57,9 @@ def intr(u,n,_):
         frame=pack('<HHH',reg('IP'),reg('CS'),reg('FLAGS'))
         reg('SP',reg('SP')-6)
         u.mem_write(pointer('SS','SP'),frame)
-        reg('CS',base>>4)
+        reg('CS',mux_seg)
         reg('IP',mux)
-        if launching and a==0xd7f1 and (out or '--rc8' in sys.argv):
+        if launching and a==0xd7f1 and (out or '--rc8' in sys.argv or '--doswifi' in sys.argv):
             u.emu_stop()
     elif n==0x60:
         reg('EFLAGS',reg('EFLAGS')&~1)
@@ -136,6 +136,108 @@ def frame(proto,t):
     return mac+peer+b'\x08\0'+h+t[:pos]+pack('!H',c)+t[pos+2:]
 def tcp(seq,ack,flags,data=b''):
     return frame(6,pack('!HHIIBBHHH',8023,port,seq,ack,80,flags,1460,0,0)+data)
+
+if '--timing' in sys.argv:
+    # The original multiplex and BIOS handlers simply IRET.
+    u.mem_write(0x7000,b'\xcf')
+    u.mem_write(0x7020,b'\xcf')
+    u.mem_write(0x7010,b'\xcf')
+    def timing_copy(addr):
+        for name in ('CS','DS','ES','SS'):reg(name,addr>>4)
+        reg('ESP',0xfffe)
+        reg('EFLAGS',0x202)
+        u.mem_write(addr+256,Path('FNTIME.COM').read_bytes())
+        u.emu_start(addr+256,0,count=100000)
+    timing_copy(0x40000)
+    assert mux_seg==0x4000 and 1800<size<2500 and exit_code is None,(mux_seg,size,exit_code)
+    print('FNTIME requested',size,'bytes')
+    # Overwrite all released memory above the retained paragraphs.
+    u.mem_write(0x40000+size,b'\xcc'*(65536-size))
+    def sample(seq,tick,tag=b'FNT1',idle_call=False):
+        u.mem_write(0x46c,pack('<I',tick))
+        if seq is not None:
+            inject(frame(17,pack('!HHHH',8025,8025,16,0)+tag+pack('<I',seq)))
+        reg('FS',0x1234)
+        reg('ES',0x3456)
+        reg('DS',0x5678)
+        reg('EBX',0xabcdaaaa)
+        reg('ECX',0xcafe1234)
+        assert invoke(idle if idle_call else tick_vector,0x4567,True)==0x4567
+        assert [reg(n) for n in ('FS','ES','DS','EBX','ECX')]==[0x1234,0x3456,0x5678,0xabcdaaaa,0xcafe1234]
+    if '--train' in sys.argv:
+        from timing_peer import train
+        now=[0.0]
+        def sleep(seconds):
+            now[0]+=seconds
+        def send(data):
+            tag,seq=unpack('<4sI',data)
+            sample(seq,100+int(now[0]*18.2),tag)
+            return len(data)
+        elapsed,peak=train(send,600,lambda:now[0],sleep)
+        assert abs(elapsed-59.9)<1e-6 and abs(peak-0.1)<1e-6
+        timing_copy(0x60000)
+        assert exit_code==0 and not out
+        assert [int(v,16) for v in messages[-1].split()[1:]]==[600,1,600,0,0,0,100,1190,2,0],messages
+        print('PASS simulated 600-packet train',messages[-1].decode().strip())
+        sys.exit(0)
+    sample(1,0x1800af)
+    sample(2,0x1800af)
+    sample(None,0)
+    sample(5,7)
+    sample(4,8)
+    sample(6,9,b'junk')
+    sample(6,10)
+    sample(7,10,idle_call=True)
+    assert not out
+    timing_copy(0x60000)
+    assert exit_code==0 and messages[-1].startswith(b'FNT1 '),messages
+    assert [int(v,16) for v in messages[-1].split()[1:]]==[6,1,7,2,1,1,0x1800af,10,7,1],messages
+    print('PASS FNTIME TSR, nested dequeue, midnight, gaps, late, malformed, idle, snapshot')
+    sys.exit(0)
+
+if '--doswifi' in sys.argv:
+    from doswifi import Wifi
+    denied='--denied' in sys.argv
+    diag='--no-diag' not in sys.argv
+    server=Wifi(sys.argv[sys.argv.index('--doswifi')+1],diag)
+    launching=True
+    clock_step=1
+    dummy=b'0'*32 if denied else b'0123456789abcdef'*2
+    for name in ('CS','DS','ES','SS'):reg(name,0x4000)
+    reg('ESP',0xfffe)
+    u.mem_write(0x40100,Path('FNPROBE.COM').read_bytes())
+    u.emu_start(0x40100,0,count=1000000)
+    replies=[]
+    for step in range(250):
+        if exit_code is not None:break
+        assert reg('CS')*16+reg('IP')==base+mux
+        server.u.mem_write(0x46c,pack('<I',step))
+        packets=server.step(out)
+        out.clear()
+        for packet in packets:
+            if packet[12:14]==b'\x08\x00':
+                body=packet[34+4*(packet[46]>>4):14+int.from_bytes(packet[16:18],'big')]
+                if body:replies.append(body)
+            saved=u.context_save()
+            inject(packet)
+            u.context_restore(saved)
+        u.emu_start(base+mux,0,count=1000000)
+    assert exit_code==int(denied or not diag),(exit_code,messages,replies)
+    assert invoke(mux,0xd704,True)==0 and reg('BX')==0
+    assert replies[0]==b'220 AGENTD 1.0.0-rc.8 WiFi ready\r\n'
+    if denied:
+        assert replies[1:]==[b'530 Authentication required\r\n']
+    else:
+        assert replies[1:3]==[b'200 Accepted\r\n',b'200 C:\\FNETRC8\\DATA\\\r\n']
+        if diag:
+            assert replies[3:]==[messages[-1]] and messages[-1].startswith(b'200 H1 ')
+            counters=[int(v,16) for v in messages[-1].split()[2:]]
+            assert len(counters)==13 and counters[0]==counters[1]>0 and counters[2]>0
+            assert counters[4:6]==[0,0] and counters[7:9]==[0,0] and counters[11]>0
+            print('FNWIFI counters',counters)
+        else:assert replies[3:]==[b'550 Denied\r\n']
+    print('PASS FNWIFI.COM in Unicorn', 'denied' if denied else 'DIAG' if diag else 'no DIAG')
+    sys.exit(0)
 
 if '--rc8' in sys.argv:
     import subprocess
