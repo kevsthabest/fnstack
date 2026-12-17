@@ -54,6 +54,7 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Codex | 0.3u LOADHIGH diagnosis | agent/codex/phase0 | released |
 | 2026-12-16 | Luna | 0.3v FNUPPER hardware PASS | agent/fnstack/qemu-guest-run | released · 8ca0ef0 |
 | 2026-12-16 | Codex | 0.5c LOADHIGH qualification review | agent/codex/phase0 | released |
+| 2026-12-17 | Luna (FNDRIVE seat) | Coordinated timeout-audit staging to DynaBook via AGENTD | agent/codex/timeout-audit | released |
 
 ## Phase 0 decision update · 0.5c · 2026-12-16
 
@@ -361,3 +362,22 @@ The D700 query reports only the PSP block. No physical timing claim.
 
 - FNSTACK.COM 19285 B SHA256 6861f23fb58ad44cd134308dfb93ac3202500ede6ef84fab7539a557f5c22948
 - FNUPPER.COM 19973 B SHA256 0d8ebdfa85da24cba5fb1492f49028b4167d1de7bb19f731e1cc25a4796c3272
+
+## 2026-12-17 - Luna (FNDRIVE seat) - timeout-audit build staged for hardware qualification
+
+At the owner's direction (FNDRIVE chat), the timeout-audit builds of
+all three repos were staged to the DynaBook via AGENTD for a
+coordinated hardware qualification. Pins verified firsthand:
+fnstack b80dea3, fndrive cf66782, fnipx ce72868, all on
+agent/codex/timeout-audit.
+
+Staged to C:\FNTEST, read back and hash-verified on the machine:
+FNUPPER.COM 19,973 B SHA256 0d8ebdfa85da24cba5fb1492f49028b4167d1de7bb19f731e1cc25a4796c3272;
+FNSTACK.COM 19,285 B SHA256 6861f23fb58ad44cd134308dfb93ac3202500ede6ef84fab7539a557f5c22948.
+The previous upper build is preserved as C:\FNTEST\FNUBENCH.BAK
+(19,893 B); FNUBENCH.COM itself is untouched. CONFIG.SYS,
+AUTOEXEC.BAT and the boot profiles are unchanged.
+
+This is staging only. No hardware qualification is claimed; the
+test sequence (Stages A-C in the FNDRIVE repo Handoff) waits for
+the owner's explicit go.
