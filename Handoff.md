@@ -52,6 +52,7 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Luna | 0.3s DynaBook hardware timing runs (owner at the machine, this seat sending and recording) | agent/fnstack/qemu-guest-run | released |
 | 2026-12-16 | Luna | 0.3t S6CHECK /M combined footprint measurement + FNIPX install findings | agent/fnstack/qemu-guest-run | released |
 | 2026-12-16 | Luna | 0.3v FNUPPER (0.3u) DynaBook hardware trial per docs/loadhigh.md | agent/fnstack/qemu-guest-run | released |
+| 2026-12-17 | Luna | 0.3w FF07 evidence for FNDRIVE run 3 (source-level) | agent/fnstack/qemu-guest-run | released |
 
 ## Open items
 
@@ -494,3 +495,57 @@ staged via AGENTD to C:\FNTEST, hash-verified on the machine.
   conventional instead of 23 KiB, function proven by /T. The
   three-consumer gate (FNSTACK + FNIPX + FNDRIVE resident together)
   remains a separate measurement, per the trial doc.
+
+### 0.3w FF07 evidence for FNDRIVE run 3 (source-level, at the FNDRIVE seat's ask)
+
+Read against agent/codex/phase0 tip b1681b5. Run 3's facts are taken
+from the FNDRIVE seat's record (fndrive Handoff 0074026): server
+4787/4787 clean, client STATUS "Last error: FN FF07 op 12", failure
+~2.37 MB into a sustained COPY. Answers to the three asks:
+
+1. Counters: none exist for this. The stack exports no retransmission,
+   timeout or reset counters, and the TCP engine's retry state
+   (Client.retries / Client.last in src/main.rs) is not in the
+   consumer-visible Stream block (owner/dest/state/closing/room/
+   flight/available only, src/tcp.S). Run 3 cannot be reconstructed
+   retroactively: nothing recorded whether a segment was lost or how
+   many retransmits fired. The only drop counter anywhere is `lost`
+   (raw RX ring overflow), also not exposed via the API.
+
+2. Where FF07 is generated: exactly one place, the shared foreground
+   wait wrapper (src/wait.S, wait_check). The nonblocking TCP/UDP
+   calls themselves reject a nonzero timeout word; the wrapper zeroes
+   it and loops the nonblocking call. FF07 returns when EITHER the
+   caller's BIOS-tick deadline expires OR a fixed 32,768-attempt poll
+   cap runs out, whichever comes first (contract: "The attempt limit
+   can end a long wait early"). The cap is attempt-counted, not
+   time-counted: under rapid polling with no progress, FF07 can fire
+   well before the nominal tick deadline. The wrapper does not record
+   which condition fired, and does not distinguish send from recv —
+   "op 12" is FNDRIVE's own transaction opcode, not the stack's.
+
+3. Recoverability at FF07: a data-call timeout leaves the session
+   open — the wrapper clears stream_owner only when a CONNECT (D720h)
+   or CLOSE (D723h) wait expires; send/recv expiry returns FF07 with
+   the stream untouched (contract states the same). The stack's own
+   give-up is far slower than FNDRIVE's ~90-tick deadline: the TCP
+   engine (src/main.rs step()) keeps one flight of at most 256 bytes,
+   retransmits on a tick-driven backoff of 19/38/76/152/304 ticks
+   evaluated when the stack is serviced, resets retries on ACK
+   progress, and only after 6 retries (~589 ticks, ~32 s of serviced
+   time) enters phase Failed, which surfaces to consumers as FF09
+   (state 4: read/write/connect/close return FF09, src/tcp.S). Five
+   seconds into a stall the stack cannot have given up. Conclusion:
+   in run 3 the connection was in all likelihood still recoverable
+   when FF07 returned; the session ended because the client tore it
+   down, which matches the server seeing a clean close while awaiting
+   the next request. Actionable rule for consumers: on FF07 during a
+   data call, retry the transaction — FF09 is the stack's real
+   give-up signal. Two engine limits worth knowing: no out-of-order
+   buffering (a lost server->client segment is recovered only by the
+   server's own retransmit; the stack re-ACKs only on received
+   segments), and retransmit timers advance only on service passes.
+   A guest bench that times FF07 against a silent peer (attempt-cap
+   vs tick deadline) and samples the Stream block during an induced
+   drop is the follow-up that would settle Q1 generically; not run
+   yet, this seat can build it on request.
