@@ -26,6 +26,7 @@ before starting it; leave the result here when you stop.
 
 | Date | Who | Step claimed | Branch | State |
 |---|---|---|---|---|
+| 2026-12-17 | Codex | timeout and safety audit | agent/codex/timeout-audit | released |
 | 2026-12-16 | Codex | 0.1 RC6 reuse audit | agent/codex/phase0 | released · 35b1589 |
 | 2026-12-16 | Codex | 0.2 ABI contract | agent/codex/phase0 | released · 35b1589 |
 | 2026-12-16 | Codex | 0.3a resident fixture and emulator tests | agent/codex/phase0 | released · 35b1589 |
@@ -342,3 +343,21 @@ cases, 600-frame train, /T, placement and allocation failure, handle
 cleanup, environment failure and failed-release retention.
 Next: clean hardware LH trial with current lease, placement line, /T
 and S6CHECK /M. No hardware, driver or profile changes made.
+
+## 2026-12-17 - Codex - timeout and safety audit (bench only)
+
+The foreground wait now counts 262,144 consecutive stationary polls.
+A tick resets only the watchdog. The caller's absolute deadline still wins.
+This is a finite safeguard, not a calibrated time interval. Also normalized
+midnight deltas for ARP and TCP, preserved idle flags, restored IF before
+notify and made retry cleanup independent of the callback's DS.
+
+python build.py and python tests/emulate.py (plain and --upper) passed.
+The old b1681b5 binary failed the slow-clock deadline assertion with the
+old midnight fixture retained to reach it. Both new images passed the
+270,003-poll three-tick test, frozen clock, and no early retry at midnight.
+FNUPPER occupies 24,336 bytes UMB plus 3,056 conventional (27,392 total).
+The D700 query reports only the PSP block. No physical timing claim.
+
+- FNSTACK.COM 19285 B SHA256 6861f23fb58ad44cd134308dfb93ac3202500ede6ef84fab7539a557f5c22948
+- FNUPPER.COM 19973 B SHA256 0d8ebdfa85da24cba5fb1492f49028b4167d1de7bb19f731e1cc25a4796c3272

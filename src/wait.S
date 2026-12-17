@@ -14,13 +14,15 @@ wait_check:
  pushl %edx
  pushl %edi
  pushl %ebp
+ pushw $0  # last observed elapsed tick
  pushw 2(%si)
  movw $0,2(%si)
  movw %ax,%bp
  movw $0x40,%ax
  movw %ax,%fs
  movl %fs:0x6c,%edi
- movl $32768,%edx
+reset_watchdog:
+ movl $262144,%edx
 attempt:
  movw %bp,%ax
  int $0x2f
@@ -42,6 +44,13 @@ delta:
  pushw 2(%si)
  movw $0,2(%si)
  jae expired
+ # Only consecutive polls with a stationary clock count.
+ pushw %bp
+ movw %sp,%bp
+ cmpw 4(%bp),%ax
+ movw %ax,4(%bp)
+ popw %bp
+ jne reset_watchdog
  decl %edx
  jnz attempt
 expired:
@@ -55,6 +64,7 @@ timed_out:
  movw $0xff07,%ax
 waited:
  popw 2(%si)
+ addw $2,%sp
  popl %ebp
  popl %edi
  popl %edx

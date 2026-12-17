@@ -169,6 +169,7 @@ duplicate:
 
 # DOS idle is a deferred opportunity. Never call the consumer at packet IRQ time.
 idle:
+ pushfw
  cmpw $0,%cs:subscriber
  jne work_idle
  cmpw $0,%cs:stream_owner
@@ -179,6 +180,7 @@ work_idle:
  int $0x2f
  popw %ax
 idle_chain:
+ popfw
  ljmpw *%cs:oldidle
 notify:
  cmpw $0,queued

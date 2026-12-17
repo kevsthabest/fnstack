@@ -578,10 +578,11 @@ failed:
 return:
  cmpb $0,sending
  jne finish_call
+ sti
  callw notify
 finish_call:
  cli
- movb $0,retry
+ movb $0,%cs:retry
  addw $8,%sp
  popw %gs
  popw %fs

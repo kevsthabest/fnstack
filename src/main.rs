@@ -107,6 +107,10 @@ extern "C" {
     static mut lost: u16;
     static mut queue: [u8; 2952];
 }
+fn elapsed(now: u32, then: u32) -> u32 {
+    if now < then { now + 0x1800b0 - then } else { now - then }
+}
+
 #[no_mangle]
 unsafe extern "C" fn poll(op: u32, now: u32, p: *const u8, len: usize) -> usize {
     let c = &mut *core::ptr::addr_of_mut!(CLIENT);
@@ -146,9 +150,9 @@ unsafe extern "C" fn poll(op: u32, now: u32, p: *const u8, len: usize) -> usize 
     };
     if op == 3 {
         let o = &mut *core::ptr::addr_of_mut!(tx);
-        if c.neighbor == [0; 6] || now.wrapping_sub(c.learned) >= 540 {
+        if c.neighbor == [0; 6] || elapsed(now, c.learned) >= 540 {
             result = 0xff06;
-            if c.asked.is_some_and(|last| now.wrapping_sub(last) < 19) {
+            if c.asked.is_some_and(|last| elapsed(now, last) < 19) {
                 return 0;
             }
             c.asked = Some(now);
@@ -421,7 +425,7 @@ impl Client {
             if matches!(self.phase, Idle | Done | Failed) {
                 return 0;
             }
-            if self.retries > 0 && now.wrapping_sub(self.last) < (19 << (self.retries - 1)) {
+            if self.retries > 0 && elapsed(now, self.last) < (19 << (self.retries - 1)) {
                 return 0;
             }
             if self.retries >= 6 {

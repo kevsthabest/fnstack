@@ -14,7 +14,7 @@ interrupts. No pointers retained except registered callback addresses.
 
 | AL (hex) | Operation | Input and result |
 | --- | --- | --- |
-| 00 | query | AX=D7FFh, BX=4E46h, CX=5453h, DX=0100h (major/minor), SI=resident paragraphs including PSP |
+| 00 | query | AX=D7FFh, BX=4E46h, CX=5453h, DX=0100h (major/minor), SI=resident paragraphs including PSP (FNUPPER excludes its separate 191-paragraph conventional block) |
 | 01 | capabilities | BX bitmap on success, bits 0â€“3 registration, UDP, deferred callbacks, TCP. FF01h means none. |
 | 02 | register | CX=1 FNIPX or 2 FNDRIVE. Return BX nonzero consumer token. Reject duplicates. |
 | 03 | unregister | BX token. All handles must be closed. |
@@ -76,9 +76,9 @@ accepted bytes. A timeout never implicitly resubmits accepted data.
 ### Bounded foreground calls
 
 AL=12h, 13h and 20h–23h use the timeout word. Zero makes one attempt.
-Values 1–32767 wait inline until progress, an error, expiry, or 32,768
-attempts, whichever occurs first. The attempt limit can end a long wait
-early. Tick deltas account for BIOS midnight. The block is private to the
+Values 1–32767 wait inline until progress, an error, expiry, or 262,144
+consecutive polls without a BIOS tick change. Each tick resets the frozen-clock
+watchdog without extending the original deadline. Tick deltas account for BIOS midnight. The block is private to the
 caller during the call. The wrapper temporarily zeroes and restores the
 timeout. A timed-out connect or close releases the stream. A data timeout
 leaves the session open. Check offset 18 for short I/O on success.

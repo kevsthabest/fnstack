@@ -21,7 +21,7 @@ def reg(name,value=None):
     if value is None:return u.reg_read(i)
     u.reg_write(i,value)
 def run(start,stop):
-    u.emu_start(start,stop,count=30000000)
+    u.emu_start(start,stop,count=200000000)
     assert reg('CS')*16+reg('IP')==stop,(hex(reg('IP')),hex(reg('SP')))
 def pointer(seg,off):return reg(seg)*16+reg(off)
 def intr(u,n,_):
@@ -81,7 +81,7 @@ def intr(u,n,_):
         else:raise AssertionError(hex(a))
     elif n==0x2f and a==0xd700 and 'mux' not in globals():pass
     elif n==0x2f:
-        if clock_step and a in (0xd7f1,0xd7f2):
+        if clock_step and a in (0xd7f1,0xd7f2) and next(clock_gate, True):
             now=int.from_bytes(u.mem_read(0x46c,4),'little')
             u.mem_write(0x46c,pack('<I',(now+clock_step)%0x1800b0))
         frame=pack('<HHH',reg('IP'),reg('CS'),reg('FLAGS'))
@@ -131,6 +131,7 @@ remote=bytes([192,0,2,1])
 out=[]
 messages=[]
 launching=False
+clock_gate=iter(())
 clock_step=0
 fail=False
 u.hook_add(UC_HOOK_INTR,intr)
@@ -164,6 +165,7 @@ if upper:
     print(messages[0].decode().strip())
 print('TSR paragraphs',size//16,'bytes',size)
 assert size<=24576
+if upper: print("UMB",size,"conventional",191*16,"total",size+191*16)
 def invoke(addr,ax,interrupt=False,segment=None):
     reg('CS',segment if segment is not None else base>>4)
     reg('SS',0x5000)
@@ -505,7 +507,10 @@ print('PASS presence, far returns, ARP retry, ring full, corrupt UDP, MTU echo, 
 # Verify bounded failure with a silent peer, including BIOS midnight rollover.
 u.mem_write(0x46c,pack('<I',0x1800af))
 assert poll(True)==0
-for tick in [0,40,120,280,600]:
+before_midnight=len(out)
+u.mem_write(0x46c,pack('<I',0))
+assert poll()==0 and len(out)==before_midnight
+for tick in [18,56,132,284,588]:
     u.mem_write(0x46c,pack('<I',tick))
     assert poll()==0
 u.mem_write(0x46c,pack('<I',1300))
@@ -695,6 +700,9 @@ timeout(32768)
 assert api(0x13,1,ud)==0xff03
 timeout(3)
 clock_step=1
+# Total polls exceed even the frozen-clock limit, but time advances
+# every 90,001 calls. The third tick must still be the expiry point.
+clock_gate=iter(([False]*90000+[True])*3)
 u.mem_write(0x46c,pack('<I',0x1800af))
 assert api(0x13,1,ud)==0xff07
 check_timeout(3)
