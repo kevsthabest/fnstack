@@ -54,7 +54,7 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Luna | 0.3v FNUPPER (0.3u) DynaBook hardware trial per docs/loadhigh.md | agent/fnstack/qemu-guest-run | released |
 | 2026-12-17 | Luna | 0.3w FF07 evidence for FNDRIVE run 3 (source-level) | agent/fnstack/qemu-guest-run | released |
 | 2026-12-17 | Luna | 0.3x FF07 counters: instrumented FNSTACK build (FNDRIVE seat ask, owner's direction) | agent/fnstack/ff07-counters | claimed |
-| 2026-12-18 | Luna | 0.4b ARP starvation fix: traffic refresh (fix 1) + ARP on timer passes (option 2), owner's go | agent/fnstack/arp-traffic-refresh | claimed |
+| 2026-12-18 | Luna | 0.4b ARP starvation fix: traffic refresh (fix 1) + ARP on timer passes (option 2), owner's go | agent/fnstack/arp-traffic-refresh | released |
 | 2026-12-18 | Luna | 0.4a FNIPX stall: ARP lifecycle diagnosis (FNDRIVE seat ask) | agent/fnstack/qemu-guest-run | released |
 | 2026-12-18 | Luna | 0.3y Option 1: window re-advertisement + tiny-window suppression (owner's fix spec via FNDRIVE seat) | agent/fnstack/window-readvertise | released |
 | 2026-12-18 | Luna | 0.3z Option 2: inbox 256 -> 576 B as built (layered after 0.3y) | agent/fnstack/window-readvertise | released |
@@ -693,3 +693,33 @@ This seat's ranking: (1), optionally with (2). The 0.3x counters
 could add arp_requests / arp_learned / gate FF06 counts to make
 the next occurrence self-reporting; that is an extension of the
 existing claim, owner's word.
+
+### 0.4b ARP starvation fix landed (owner's go, 2026-12-18)
+
+Branch agent/fnstack/arp-traffic-refresh, commit 9f7ddc7, based on
+the window-readvertise tip c33f366. Both halves of the owner's
+ruling are in:
+
+- Fix 1 (traffic refresh): in step(), a frame that receive() has
+  validated as from the configured peer refreshes neighbor's
+  timestamp when its source MAC equals the current entry — on both
+  the UDP early path and the TCP path. The MAC is never relearned
+  from a data frame, so a genuinely changed mapping still expires
+  on schedule and re-resolves by ARP.
+- Option 2 (ARP on timer passes): entry.S slot: now routes ARP
+  ethertype frames to process on op=4 passes instead of
+  look_ahead/notify_only. TCP remains foreground/idle-only.
+  Side effect, accepted and now test-pinned: when an ARP frame
+  takes a tick's single frame pass, a queued datagram follows on
+  the next distinct tick (one tick of latency, rare and bounded).
+
+Bases (unconfigured): FNSTACK.COM 19,977 B sha256 2acaa1bf...,
+FNUPPER.COM 20,661 B sha256 7489b92c.... Validation: full emulator
+suite green including the new section "PASS ARP traffic refresh,
+foreign-source rejection, timer-pass ARP learning" — refresh after
+600 ticks of peer traffic, no refresh from a foreign source MAC,
+reply learned by a tick pass alone with no foreground service.
+The new section and the updated ARP-preservation expectations were
+verified red on the pre-fix build. Hardware qualification is the
+FNIPX seat's natural next run: a netplay session past the ~90 s
+mark with no FF06 stall.
