@@ -54,8 +54,8 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Luna | 0.3v FNUPPER (0.3u) DynaBook hardware trial per docs/loadhigh.md | agent/fnstack/qemu-guest-run | released |
 | 2026-12-17 | Luna | 0.3w FF07 evidence for FNDRIVE run 3 (source-level) | agent/fnstack/qemu-guest-run | released |
 | 2026-12-17 | Luna | 0.3x FF07 counters: instrumented FNSTACK build (FNDRIVE seat ask, owner's direction) | agent/fnstack/ff07-counters | claimed |
-| 2026-12-18 | Luna | 0.3y Option 1: window re-advertisement + tiny-window suppression (owner's fix spec via FNDRIVE seat) | agent/fnstack/window-readvertise | claimed |
-| 2026-12-18 | Luna | 0.3z Option 2: inbox 256 -> 1024 B (layered after 0.3y) | agent/fnstack/window-readvertise | claimed |
+| 2026-12-18 | Luna | 0.3y Option 1: window re-advertisement + tiny-window suppression (owner's fix spec via FNDRIVE seat) | agent/fnstack/window-readvertise | released |
+| 2026-12-18 | Luna | 0.3z Option 2: inbox 256 -> 576 B as built (layered after 0.3y) | agent/fnstack/window-readvertise | released |
 
 ## Open items
 
@@ -594,3 +594,40 @@ surface are untouched; the private call is documented as
 diagnostic in docs/api-contract.md. Validation: emulator suite
 plus a guest run with an induced stall (silent peer) showing the
 deadline counter and retx counters moving as predicted.
+
+### 0.3y/0.3z Window fix landed (Option 1 + Option 2, owner's spec)
+
+Branch agent/fnstack/window-readvertise, based on the timeout-audit
+tip 411f5f0. Root cause (FNDRIVE seat's pktmon analysis, fndrive
+92e1144 + 5c5e4bf): a lost window-reopening pure ACK strands Windows
+in silly-window avoidance until its ~5 s persist timer, ~50 ms past
+FNDRIVE's transaction budget — FF07.
+
+- 0.3y Option 1 (f7cc52d): a segment carrying a window increase arms
+  a bounded re-advertisement at +3/+9/+18 BIOS ticks, cancelled by
+  the first receive progress. Arming happens at emission in step(),
+  so it also covers the entry.S CANT_SEND drop path (the update flag
+  is already cleared there; nothing re-sent it before). Tiny-window
+  suppression alongside: while data remains in the inbox, a sub-128 B
+  increase is never advertised — the previous value is held, capped
+  at actual free space — so a header-sized read no longer arms the
+  peer's avoidance. State: adv_win u16 + win_t0 u32 + win_stage u8.
+- 0.3z Option 2 (c33f366): inbox 256 -> 576 B, the spec's middle
+  step. 1024 was measured and rejected by this seat on one fact: the
+  low build's resident top lands at 0x6030, 48 B over its locked
+  0x6000 target (upper build fits at 25,312 B under the raised
+  per-build assert, build.py now passes --defsym=UPPER=1 and
+  link.ld asserts 0x6600 upper / 0x6000 low). At 576: low top
+  0x5E70, FNUPPER UMB 24,864 B, total 27,920 B, and a full 518 B
+  reply fits one window — the stated purpose is met whole.
+- Builds: FNSTACK.COM 19,817 B sha 9969b1e2..., FNUPPER.COM
+  20,505 B sha c1d66992... (configured bench images come from
+  configure.py as usual; these are the unconfigured bases).
+- Validation: full emulator suite green, including the new
+  deterministic lost-update regression section (peer silence after
+  the reopening ACK; asserts suppression, the +3/+9/+18 re-sends,
+  boundedness, and receive-progress cancel), verified red on the
+  pre-fix build. Hardware legs (5 MiB sustained, WAD + hash, DOOM
+  from N:, combined memory) are the FNDRIVE seat's to stage, per
+  the ask. The 0.3x counters remain claimed and still to build;
+  they layer on this branch's tip when scheduled.
