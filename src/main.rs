@@ -3,6 +3,9 @@
 mod wire;
 use wire::*;
 const MAX: usize = 1514;
+// Receive inbox capacity, mirrored by the inbox .space in tcp.S; the
+// two must change together or the shared Stream layout shifts.
+const INBOX: u16 = 256;
 #[cfg(feature = "upper")]
 core::arch::global_asm!(".set UPPER, 1");
 core::arch::global_asm!(
@@ -58,6 +61,9 @@ struct Client {
     echo: bool,
     pending_ack: bool,
     port: u16,
+    adv_win: u16,
+    win_t0: u32,
+    win_stage: u8,
 }
 static mut CLIENT: Client = Client {
     phase: Phase::Idle,
@@ -75,6 +81,9 @@ static mut CLIENT: Client = Client {
     echo: false,
     pending_ack: false,
     port: 49151,
+    adv_win: 0,
+    win_t0: 0,
+    win_stage: 0,
 };
 // Packed word layout shared with tcp.S. State 0 connecting, 1 open,
 // 2 peer EOF, 3 closed, 4 reset or retry exhaustion.
@@ -90,7 +99,7 @@ struct Stream {
     flight: u16,
     available: u16,
     payload: [u8; 256],
-    inbox: [u8; 256],
+    inbox: [u8; INBOX as usize],
 }
 extern "C" {
     static mut stream: Stream;
@@ -135,6 +144,8 @@ unsafe extern "C" fn poll(op: u32, now: u32, p: *const u8, len: usize) -> usize 
 
         c.echo = false;
         c.pending_ack = false;
+        c.adv_win = 0;
+        c.win_stage = 0;
         c.seq = now
             .wrapping_mul(13703)
             .wrapping_add(c.seq)
@@ -347,10 +358,14 @@ impl Client {
                                     self.phase = Failed;
                                     return 0;
                                 }
-                                if end <= 256 && !self.peer_fin {
+                                if end <= INBOX as usize && !self.peer_fin {
                                     st.inbox[pos..end].copy_from_slice(payload);
                                     st.available = end as u16;
                                     self.ack = self.ack.wrapping_add(payload.len() as u32);
+                                    // Receive progress is the cancel signal for
+                                    // window re-advertisement: the peer is
+                                    // sending again, so the update got through.
+                                    self.win_stage = 0;
                                     if flags & 1 != 0 {
                                         self.peer_fin = true;
                                         self.ack = self.ack.wrapping_add(1);
@@ -411,6 +426,23 @@ impl Client {
                 self.pending_ack = true;
                 st.update = 0
             }
+            // Window re-advertisement: a pure ACK that expands the window
+            // is fire-and-forget today, and a lost one strands the peer in
+            // silly-window avoidance until its persist timer fires seconds
+            // later — longer than a consumer's whole transaction budget.
+            // Re-send the update at +3/+9/+18 ticks until receive progress
+            // (the cancel in the receive path) proves it landed.
+            if self.win_stage != 0 {
+                const DUE: [u32; 3] = [3, 9, 18];
+                if elapsed(now, self.win_t0) >= DUE[(self.win_stage - 1) as usize] {
+                    self.pending_ack = true;
+                    self.win_stage = if self.win_stage >= 3 {
+                        0
+                    } else {
+                        self.win_stage + 1
+                    };
+                }
+            }
             if st.flight == 0 && st.closing != 0 {
                 self.phase = Fin;
                 self.retries = 0;
@@ -452,7 +484,26 @@ impl Client {
         write32(&mut t[4..], self.seq.wrapping_add(skip));
         write32(&mut t[8..], self.ack);
         t[12] = 80;
-        put(&mut t[14..], 256 - st.available);
+        // Tiny-window suppression: while data remains in the inbox, never
+        // advertise a small increase (a header-sized read would offer the
+        // peer a 16-byte window and arm its silly-window avoidance). Hold
+        // the previously advertised value, capped at what is actually
+        // free, until at least 128 bytes are free or the inbox drains.
+        let free = INBOX - st.available;
+        let adv = if free < 128 && st.available != 0 {
+            self.adv_win.min(free)
+        } else {
+            free
+        };
+        put(&mut t[14..], adv);
+        // Any segment carrying a window increase arms re-advertisement;
+        // the re-sends themselves recompute the same adv and do not
+        // re-arm, so the schedule stays bounded at three.
+        if self.phase == Data && adv > self.adv_win {
+            self.win_t0 = now;
+            self.win_stage = 1;
+        }
+        self.adv_win = adv;
         let mut n = 20;
         t[13] = if pure {
             16
