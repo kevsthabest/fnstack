@@ -54,7 +54,7 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Luna | 0.3v FNUPPER (0.3u) DynaBook hardware trial per docs/loadhigh.md | agent/fnstack/qemu-guest-run | released |
 | 2026-12-17 | Luna | 0.3w FF07 evidence for FNDRIVE run 3 (source-level) | agent/fnstack/qemu-guest-run | released |
 | 2026-12-17 | Luna | 0.3x FF07 counters: instrumented FNSTACK build (FNDRIVE seat ask, owner's direction) | agent/fnstack/ff07-counters | claimed |
-| 2026-12-18 | Luna | 0.4c Proposal 2C tick-STI surgical test build (owner's commission via FNDRIVE seat) | agent/fnstack/tick-sti-test | claimed |
+| 2026-12-18 | Luna | 0.4c Proposal 2C tick-STI surgical test build (owner's commission via FNDRIVE seat) | agent/fnstack/tick-sti-test | released |
 | 2026-12-18 | Luna | 0.4b ARP starvation fix: traffic refresh (fix 1) + ARP on timer passes (option 2), owner's go | agent/fnstack/arp-traffic-refresh | released |
 | 2026-12-18 | Luna | 0.4a FNIPX stall: ARP lifecycle diagnosis (FNDRIVE seat ask) | agent/fnstack/qemu-guest-run | released |
 | 2026-12-18 | Luna | 0.3y Option 1: window re-advertisement + tiny-window suppression (owner's fix spec via FNDRIVE seat) | agent/fnstack/window-readvertise | released |
@@ -724,3 +724,25 @@ The new section and the updated ARP-preservation expectations were
 verified red on the pre-fix build. Hardware qualification is the
 FNIPX seat's natural next run: a netplay session past the ~90 s
 mark with no FF06 stall.
+
+### 0.4c Proposal 2C tick-STI test build landed (owner's commission, 2026-12-18)
+
+Branch agent/fnstack/tick-sti-test, commit 35eed18, based on
+the 0.4b tip 9f7ddc7 so the hardware retest keeps the ARP fix.
+One variable changed: every sti on the tick path in src/entry.S
+(service entry in switch, post-retire before send, and before the
+consumer notify) is skipped while ticking != 0, so a tick pass
+runs with interrupts masked end to end and a nested timer
+reflection cannot re-enter anywhere inside it. Foreground passes
+(ticking == 0) unmask exactly as before; nothing else differs
+from 0.4b.
+
+Bases (unconfigured): FNSTACK.COM 19,989 B sha256 b3899692...,
+FNUPPER.COM 20,673 B sha256 2cc063eb.... Emulator suite green
+unchanged — stated plainly: the harness does not model IF-gated
+re-entry, so the suite can only prove the change broke nothing
+else; the verdict comes from hardware. Predictions on record
+from the FNDRIVE seat: survival well past the previous lock
+points (15-20 min target) convicts the nested reflection and
+makes the guard the fix candidate; a same-signature lock
+falsifies 2C and moves the hunt to the callback path itself.
