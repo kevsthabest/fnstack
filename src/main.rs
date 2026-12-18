@@ -289,6 +289,17 @@ impl Client {
             let mut src = r;
             src.dest.copy_from_slice(&f[6..12]);
             if let Some((17, t)) = receive(f, m, false, src) {
+                // Validated traffic from the peer proves the neighbor
+                // mapping is alive, so it refreshes the entry's age.
+                // Only the timestamp moves: the MAC is never relearned
+                // from a data frame, so a genuinely changed mapping
+                // still expires on schedule and re-resolves by ARP.
+                // Without this, renewal depended on an ARP reply
+                // reaching a foreground pass, which a game loop may
+                // never make (0.4b).
+                if f[6..12] == self.neighbor {
+                    self.learned = now;
+                }
                 if word(t) != 0 && word(&t[2..]) == unsafe { udp_port } {
                     unsafe { enqueue(t) }
                     return 0;
@@ -300,6 +311,10 @@ impl Client {
         }
         if self.remote != [0; 6] {
             if let Some((proto, t)) = receive(f, m, false, r) {
+                // Same traffic refresh as the UDP path above (0.4b).
+                if f[6..12] == self.neighbor {
+                    self.learned = now;
+                }
                 if !self.public && proto == 17 && word(&t[2..]) == 8024 && word(t) != 0 {
                     o[34..34 + t.len()].copy_from_slice(t);
                     put(&mut o[34..], 8024);

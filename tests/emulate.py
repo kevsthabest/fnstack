@@ -765,9 +765,16 @@ for t,msg in enumerate([b'aaa',b'bbb'],5001):
     inject(frame(17,pack('!HHHH',1234,213,11,0)+msg))
     u.mem_write(0x46c,pack('<I',t))
     game_tick()
-    assert u.mem_read(0x63300,3)==msg and len(out)==before
-invoke(idle,0x1234,True)
+    # The first tick may spend its one frame pass on the queued ARP
+    # request (0.4b); the datagram follows on the next distinct tick.
+    u.mem_write(0x46c,pack('<I',t+100))
+    game_tick()
+    assert u.mem_read(0x63300,3)==msg
+# Since 0.4b the queued ARP request is answered on the first tick pass
+# (ARP is serviced on every pass now), not held for a foreground call.
 assert len(out)==before+1 and out[-1][20:22]==bytes([0,2])
+invoke(idle,0x1234,True)
+assert len(out)==before+1
 assert api(0x11,1,ud)==0 and api(3,1)==0
 print('PASS BIOS tick scheduling, same-tick suppression, chained return and RX-only delivery')
 # Window re-advertisement: a header-sized read must not advertise a tiny
@@ -811,3 +818,37 @@ inject(segment(583,seq+1,17))
 assert api(0x23,2,conn)==0
 assert api(3,2)==0
 print('PASS window suppression, bounded re-advertisement, receive-progress cancel')
+
+# ARP starvation (0.4b): validated traffic from the peer refreshes the
+# neighbor entry, foreign-source traffic does not, and an ARP reply is
+# learned on a timer pass with no foreground service at all.
+assert api(2,0,1)==0
+# A registered callback is what arms the BIOS-tick dispatch at all;
+# a bare RETF stub is enough, the sends below are what is measured.
+u.mem_write(0x64100,b'\xcb')
+request(callback=0x64000100)
+assert api(0x10,1)==0
+uh=reg('CX')
+def send2(payload):
+    request(len(payload))
+    u.mem_write(0x63106,pack('<H',9876)+remote)
+    u.mem_write(0x63300,payload)
+    return api(0x12,1,uh)
+arp_reply=mac+peer+bytes.fromhex('08060001080006040002')+peer+remote+mac+ip
+u.mem_write(0x46c,pack('<I',10000))
+inject(arp_reply)
+poll()
+assert send2(b'warm')==0
+u.mem_write(0x46c,pack('<I',10600))
+deliver(b'heartbeat')
+assert send2(b'refreshed')==0
+u.mem_write(0x46c,pack('<I',11200))
+foreign=bytes.fromhex('020000000099')+frame(17,pack('!HHHH',1234,213,11,0)+b'notpeer')[6:]
+inject(foreign)
+poll()
+assert send2(b'foreign')==0xff06
+inject(arp_reply)
+game_tick()
+assert send2(b'ticklearned')==0
+assert api(0x11,1,uh)==0 and api(3,1)==0
+print('PASS ARP traffic refresh, foreign-source rejection, timer-pass ARP learning')

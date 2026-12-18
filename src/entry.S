@@ -469,13 +469,20 @@ selected:
  jz slot
  addl $1514,%edi
 slot:
- # Timer work is RX-only. Leave TCP and ARP for foreground or idle.
+ # Timer work is RX-only. Leave TCP for foreground or idle, but ARP
+ # is serviced on every pass: learning is a timestamp and a 6-byte
+ # copy, and a game loop may offer no foreground pass before the
+ # entry expires (0.4b).
  cmpb $4,%al
  jne process
  cmpw $34,%cx
  jb process
  cmpw $8,12(%di)
- jne look_ahead
+ je ip_frame
+ cmpw $1544,12(%di)
+ je process
+ jmp look_ahead
+ip_frame:
  cmpb $17,23(%di)
  je process
  cmpw $0,stream_owner
