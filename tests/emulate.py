@@ -776,28 +776,30 @@ print('PASS BIOS tick scheduling, same-tick suppression, chained return and RX-o
 # simulated by peer silence after the reopening ACK is emitted.
 assert api(2,0,2)==0
 conn,seq=connect_stream()
-data=bytes(range(256))
-inject(segment(0xffffffff,seq,24,data))
+data=(bytes(range(256))*3)[:576]
+inject(segment(0xffffffff,seq,24,data[:512]))
+inject(segment(0xffffffff+512,seq,24,data[512:]))
+poll()
 poll()
 assert out[-1][48:50]==bytes(2)
 stream_request(16)
 assert api(0x22,2,conn)==0 and u.mem_read(0x63300,16)==data[:16]
 assert out[-1][48:50]==bytes(2)
-stream_request(240)
-assert api(0x22,2,conn)==0 and u.mem_read(0x63300,240)==data[16:]
-assert out[-1][48:50]==pack('!H',256)
+stream_request(560)
+assert api(0x22,2,conn)==0 and u.mem_read(0x63300,560)==data[16:]
+assert out[-1][48:50]==pack('!H',576)
 t0=int.from_bytes(u.mem_read(0x46c,4),'little')
 seen=len(out)
 for due,count in ((3,1),(9,2),(18,3)):
     u.mem_write(0x46c,pack('<I',t0+due))
     poll()
-    assert len(out)==seen+count and out[-1][48:50]==pack('!H',256)
+    assert len(out)==seen+count and out[-1][48:50]==pack('!H',576)
 u.mem_write(0x46c,pack('<I',t0+40))
 poll()
 assert len(out)==seen+3
-inject(segment(255,seq,24,b'12345678'))
+inject(segment(575,seq,24,b'12345678'))
 poll()
-assert out[-1][48:50]==pack('!H',248)
+assert out[-1][48:50]==pack('!H',568)
 seen=len(out)
 u.mem_write(0x46c,pack('<I',t0+80))
 poll()
@@ -805,7 +807,7 @@ assert len(out)==seen
 stream_request(8)
 assert api(0x22,2,conn)==0 and u.mem_read(0x63300,8)==b'12345678'
 assert api(0x23,2,conn)==0xff06 and out[-1][47]==17
-inject(segment(263,seq+1,17))
+inject(segment(583,seq+1,17))
 assert api(0x23,2,conn)==0
 assert api(3,2)==0
 print('PASS window suppression, bounded re-advertisement, receive-progress cancel')

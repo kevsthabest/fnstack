@@ -5,7 +5,7 @@ use wire::*;
 const MAX: usize = 1514;
 // Receive inbox capacity, mirrored by the inbox .space in tcp.S; the
 // two must change together or the shared Stream layout shifts.
-const INBOX: u16 = 256;
+const INBOX: u16 = 576;
 #[cfg(feature = "upper")]
 core::arch::global_asm!(".set UPPER, 1");
 core::arch::global_asm!(
