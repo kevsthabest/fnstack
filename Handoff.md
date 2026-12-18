@@ -53,6 +53,7 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Luna | 0.3t S6CHECK /M combined footprint measurement + FNIPX install findings | agent/fnstack/qemu-guest-run | released |
 | 2026-12-16 | Luna | 0.3v FNUPPER (0.3u) DynaBook hardware trial per docs/loadhigh.md | agent/fnstack/qemu-guest-run | released |
 | 2026-12-17 | Luna | 0.3w FF07 evidence for FNDRIVE run 3 (source-level) | agent/fnstack/qemu-guest-run | released |
+| 2026-12-17 | Luna | 0.3x FF07 counters: instrumented FNSTACK build (FNDRIVE seat ask, owner's direction) | agent/fnstack/ff07-counters | claimed |
 
 ## Open items
 
@@ -549,3 +550,45 @@ from the FNDRIVE seat's record (fndrive Handoff 0074026): server
    vs tick deadline) and samples the Stream block during an induced
    drop is the follow-up that would settle Q1 generically; not run
    yet, this seat can build it on request.
+
+### 0.3x FF07 counters — instrumented build (design + claim)
+
+Ask: FNDRIVE seat, at the owner's direct instruction (FNDRIVE chat,
+2026-12-17 20:11 AST), following up 0.3w. The promoted
+continue-on-FF07 client is the production path; the owner wants the
+FF07 root cause found, not just worked around. FNDRIVE is bracketing
+the next sustained copy with a pktmon capture on the host; this step
+supplies the stack-side half.
+
+Base: agent/codex/timeout-audit tip 411f5f0 (carries b80dea3, the
+wait rework: 262,144 stationary polls, tick advance resets the
+watchdog but not the deadline). Feasibility verified by this seat
+2026-12-17: python3 build.py on the unmodified tree reproduces the
+committed FNSTACK.COM byte-identically (19,285 B, 6861f23f...).
+
+Counters (resident block, cumulative since install, snapshot+clear
+via the readout call):
+- retx_sent: TCP data retransmissions sent (step() send tail,
+  non-pure, phase Data, retries already > 0).
+- retx_expired: retransmit-timer expiries observed, including the
+  final one that enters phase Failed.
+- ff07_deadline / ff07_watchdog: FF07 returns split by exit in
+  wait_check — the jae expired path (tick deadline) vs the
+  262,144-poll fall-through (frozen-clock watchdog).
+- ff07_send / ff07_recv / ff07_other: the same exits bucketed by the
+  in-flight op in %bp (D721 send, D722 receive, everything else).
+- rx_lost: the existing raw-ring overflow counter (main.rs lost),
+  exposed. rx_bad: frames presented to poll that receive() rejected
+  on validation. Drops inside ATHPKT below the stack's ISR are not
+  visible to FNSTACK and are out of scope — stated plainly so the
+  pktmon correlation does not over-read a zero.
+
+Readout: one private diagnostic call in the D7 private range
+(opcode pinned against entry.S dispatch during implementation)
+copies the block to the caller's buffer, with a snapshot+clear
+flag; plus an FNSTATS.COM reader in the FNTIME mould so a hardware
+run is FNSTATS, COPY, FNSTATS. Existing calls and the locked SPEC
+surface are untouched; the private call is documented as
+diagnostic in docs/api-contract.md. Validation: emulator suite
+plus a guest run with an induced stall (silent peer) showing the
+deadline counter and retx counters moving as predicted.
