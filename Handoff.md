@@ -54,6 +54,7 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Luna | 0.3v FNUPPER (0.3u) DynaBook hardware trial per docs/loadhigh.md | agent/fnstack/qemu-guest-run | released |
 | 2026-12-17 | Luna | 0.3w FF07 evidence for FNDRIVE run 3 (source-level) | agent/fnstack/qemu-guest-run | released |
 | 2026-12-17 | Luna | 0.3x FF07 counters: instrumented FNSTACK build (FNDRIVE seat ask, owner's direction) | agent/fnstack/ff07-counters | claimed |
+| 2026-12-18 | Luna | 0.4c Proposal 2C tick-STI surgical test build (owner's commission via FNDRIVE seat) | agent/fnstack/tick-sti-test | claimed |
 | 2026-12-18 | Luna | 0.4b ARP starvation fix: traffic refresh (fix 1) + ARP on timer passes (option 2), owner's go | agent/fnstack/arp-traffic-refresh | released |
 | 2026-12-18 | Luna | 0.4a FNIPX stall: ARP lifecycle diagnosis (FNDRIVE seat ask) | agent/fnstack/qemu-guest-run | released |
 | 2026-12-18 | Luna | 0.3y Option 1: window re-advertisement + tiny-window suppression (owner's fix spec via FNDRIVE seat) | agent/fnstack/window-readvertise | released |
