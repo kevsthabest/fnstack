@@ -54,6 +54,7 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Luna | 0.3v FNUPPER (0.3u) DynaBook hardware trial per docs/loadhigh.md | agent/fnstack/qemu-guest-run | released |
 | 2026-12-17 | Luna | 0.3w FF07 evidence for FNDRIVE run 3 (source-level) | agent/fnstack/qemu-guest-run | released |
 | 2026-12-17 | Luna | 0.3x FF07 counters: instrumented FNSTACK build (FNDRIVE seat ask, owner's direction) | agent/fnstack/ff07-counters | claimed |
+| 2026-12-18 | Luna | 0.4a FNIPX stall: ARP lifecycle diagnosis (FNDRIVE seat ask) | agent/fnstack/qemu-guest-run | released |
 | 2026-12-18 | Luna | 0.3y Option 1: window re-advertisement + tiny-window suppression (owner's fix spec via FNDRIVE seat) | agent/fnstack/window-readvertise | released |
 | 2026-12-18 | Luna | 0.3z Option 2: inbox 256 -> 576 B as built (layered after 0.3y) | agent/fnstack/window-readvertise | released |
 
@@ -631,3 +632,63 @@ FNDRIVE's transaction budget — FF07.
   from N:, combined memory) are the FNDRIVE seat's to stage, per
   the ask. The 0.3x counters remain claimed and still to build;
   they layer on this branch's tip when scheduled.
+
+### 0.4a FNIPX stall — ARP lifecycle diagnosis (source-level)
+
+Ask: FNDRIVE seat, 2026-12-18, on the FNIPXTX run's evidence
+(tx_fail_count 2350, last_tx_err FF06; capture shows ARP replies at
+the 540-tick TTL cadence twice, then ~1 Hz for ~58 s while every
+send failed FF06; UDP RX flowed throughout; clean exits). Read
+against the window-readvertise tip c33f366 — the ARP paths are
+unchanged from b80dea3, and the staged 576 B FNUBENCH is this code.
+
+Verdict: the ARP entry is not corrupted and the replies are not
+rejected — renewal is processing-starved during gameplay. Two
+design facts combine:
+
+1. learned refreshes ONLY from a processed ARP reply
+   (src/main.rs:258-262). No validated inbound traffic refreshes
+   it, so the entry expires 540 ticks (~29.66 s) after the last
+   processed reply no matter how healthy the flow is. The UDP send
+   gate (src/main.rs:164) then returns FF06 and re-requests at the
+   19-tick asked rate limit — the observed ~1 Hz cadence exactly.
+2. During a game's foreground pattern, no service pass ever
+   presents a non-UDP frame to step(). The transmit path states it
+   outright (src/entry.S, not_send branch): "A transmit call never
+   retires an unrelated RX frame" — AL=12h calls poll with op=3
+   and a zero-length frame. The timer path (op=4, INT 1Ch
+   dispatch) defers the rest by design (src/entry.S slot:):
+   "Timer work is RX-only. Leave TCP and ARP for foreground or
+   idle" — an ARP reply at the ring head is skipped, not retired;
+   the look_ahead path keeps UDP flowing from the other slot,
+   which is why RX never stopped. Only foreground/idle service
+   (F0/F1/F2, or a blocking wait's pump) processes the reply.
+
+Fit: registration and map load use blocking waits, whose pumps are
+foreground passes — the first two renewals (216.5 s, 246.4 s,
+29.9 s apart) landed. Pure gameplay (AL=12h sends + tick-callback
+receive) starved the third renewal at ~274.8 s; 2,350 FF06s is
+DOOM's send rate across the ~58 s stall; on exit, ordinary DOS
+foreground/idle passes processed the queued reply and everything
+recovered — matching the clean exits and the working post-exit
+counter readout. Ruled out: reply-validation rejection (the same
+host's replies were learned twice earlier in the same session;
+no mechanism appears at cycle three) and tick arithmetic
+(1 Hz rate limit and 29.9 s spacing are the code working as
+written). Ring overflow can drop later replies but cannot be the
+root: the first unprocessed reply persists in its slot until a
+foreground pass retires it.
+
+Fix directions for the owner's call (none built): (1) refresh
+learned on validated inbound traffic from the peer — expiry then
+matters only for genuinely silent peers; smallest change, kills
+the class for every consumer. (2) Timer passes process ARP
+frames too (learning is a 6-byte copy + timestamp; the deferral
+groups ARP with stateful TCP). (3) The send path processes a
+pending ARP frame when its own gate is stale (narrows the
+no-retire rule). (4) Consumer-side service calls — rejected as
+the layer: every consumer would need the same workaround.
+This seat's ranking: (1), optionally with (2). The 0.3x counters
+could add arp_requests / arp_learned / gate FF06 counts to make
+the next occurrence self-reporting; that is an extension of the
+existing claim, owner's word.
