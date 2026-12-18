@@ -427,7 +427,15 @@ switch:
  pushw %cs
  popw %es
  cld
+ # Proposal 2C test build (0.4c): a tick pass runs with interrupts
+ # masked end to end, so a nested timer reflection cannot re-enter
+ # while the pass is in progress. Foreground passes (ticking == 0)
+ # unmask exactly as before. Every sti on the tick path is gated
+ # the same way below.
+ cmpb $0,%cs:ticking
+ jne no_sti_pass
  sti
+no_sti_pass:
  subw $8,%sp
  cmpb $0x12,%al
  jne not_send
@@ -531,7 +539,10 @@ process:
 retire_head:
  xorw $2,head
 retired:
+ cmpb $0,%cs:ticking
+ jne no_sti_send
  sti
+no_sti_send:
 send:
  testw %ax,%ax
  jz return
@@ -585,7 +596,10 @@ failed:
 return:
  cmpb $0,sending
  jne finish_call
+ cmpb $0,%cs:ticking
+ jne no_sti_notify
  sti
+no_sti_notify:
  callw notify
 finish_call:
  cli
