@@ -394,3 +394,14 @@ locked resident budget; the bundle ships no link.ld change.
 Branch carries the source patch only (binaries restored);
 raising the cap or shrinking the ring is the seat's/owner's
 call. Arm A hardware test is blocked on this decision.
+
+Arm A cap ruling (2026-12-19, owner's direct decision):
+link.ld UPPER cap bumped 0x6600 -> 0xA000 for the A/B test
+only; FNUPPER.COM built (34,693 B, sha256 280d4995...):
+UMB resident 39,056 B (fits the 40 KiB cap), conventional
+3,056 B unchanged. Low build not attempted (its 0x6000 cap
+stands; FNUPPER-only per the ruling). Configured FNUBENCH
+(.60 lease, peer .148) staged to C:\ARM_A on the DynaBook.
+If Option 6 lacks a ~40 KiB contiguous UMB, the pre-decided
+fallback is 6 RX slots + 2,800 B inbox. The permanent cap
+question opens only if Arm A beats Arm B.
