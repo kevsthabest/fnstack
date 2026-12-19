@@ -746,3 +746,26 @@ from the FNDRIVE seat: survival well past the previous lock
 points (15-20 min target) convicts the nested reflection and
 makes the guard the fix candidate; a same-signature lock
 falsifies 2C and moves the hunt to the callback path itself.
+
+### 0.4c hardware verdict — 2C falsified as built (2026-12-19)
+
+Run record from the FNDRIVE seat (their Handoff): tick-sti-test
+build 35eed18 (FNUBENCH 3f7d8fa6, hash-verified), FNIPXTX,
+original client.conf, bidirectional capture. The build is NOT
+the fix and is not promoted; the branch stays as evidence.
+
+What changed: the failure's texture, not its ending. The owner
+reports ~5 FPS throughout and a hard lock at E1M2 (power cycle).
+The wire corrects any "long survival" reading: the DynaBook sent
+only 120 UDP packets all session (~3.5/s, with 4.2 s and 3.1 s
+holes in the first 12 s) against DOSBox's 1,404 — versus the
+previous run's balanced 1,082/1,234 at a steady ~28 ms cadence.
+Masking the tick path end to end starved the very service the
+game's sends depend on, and the lock arrived anyway. ARP stayed
+clean (zero DynaBook requests) — 0.4b remains proven.
+
+Reading: the tick/callback complex remains the suspect area,
+but the reflection, if any, is not separable by masking — the
+game's transmit supply itself depends on interrupt-time service
+inside the tick pass. The deciding discriminator is now NP2
+(no callback at all, FNIPX seat), already staged.
