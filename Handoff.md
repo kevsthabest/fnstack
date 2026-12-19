@@ -382,3 +382,15 @@ AUTOEXEC.BAT and the boot profiles are unchanged.
 This is staging only. No hardware qualification is claimed; the
 test sequence (Stages A-C in the FNDRIVE repo Handoff) waits for
 the owner's explicit go.
+
+Arm A build result (2026-12-19, FNDRIVE seat): the wifi-opt
+patch applies clean to 9f7ddc7 but DOES NOT LINK against this
+base's link.ld resident caps (0x6000 low / 0x6600 upper —
+"resident target exceeded"). Probe with the cap fully relaxed:
+FNSTACK.COM 34,009 B (cap 24,576; over by ~9.4 KB),
+FNUPPER resident 42,112 B total (cap 26,112; over by ~16 KB).
+The 8x1,514 B RX ring + 4,096 B inbox structurally exceed the
+locked resident budget; the bundle ships no link.ld change.
+Branch carries the source patch only (binaries restored);
+raising the cap or shrinking the ring is the seat's/owner's
+call. Arm A hardware test is blocked on this decision.

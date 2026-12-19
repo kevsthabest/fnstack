@@ -168,5 +168,5 @@ window_update: .word 0
 room: .word 0
 flight: .word 0
 available: .word 0
-payload: .space 256
-inbox: .space 576
+payload: .space 1400
+inbox: .space 4096

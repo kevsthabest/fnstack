@@ -424,10 +424,32 @@ switch:
  popw %fs
  pushw %cs
  popw %ds
+ # Preserve caller IF on foreground INT 2Fh calls: DPMI INT 31h/0300h
+ # callers (e.g. DOOM NetISR) enter with IF=0 and must not be unmasked
+ # mid-reflection. Tick passes (ticking != 0) keep normal STI behavior.
+ movb $1,allow_sti
+ cmpb $0,ticking
+ jne allow_sti_set
+ movw ss0,%es
+ movw sp0,%bx
+ testw $0x0200,%es:4(%bx)
+ jnz allow_sti_set
+ movb $0,allow_sti
+allow_sti_set:
  pushw %cs
  popw %es
  cld
+.ifdef TELEMETRY
+ pushw %es
+ movw $0xa000,%bx
+ movw %bx,%es
+ movb $14,%es:0
+ popw %es
+.endif
+ cmpb $0,allow_sti
+ je skip_sti_entry
  sti
+skip_sti_entry:
  subw $8,%sp
  cmpb $0x12,%al
  jne not_send
@@ -462,12 +484,21 @@ foreground:
 selected:
  movzbl %al,%eax
  movzwl head,%esi
+skip_empty:
+ cmpw $0,sizes(%si)
+ jne have_head
+ cmpw tail,%si
+ je have_head
+ addw $2,%si
+ andw $14,%si
+ movw %si,head
+ jmp skip_empty
+have_head:
  movw %si,retire
  movzwl sizes(%si),%ecx
- movl $rx,%edi
- testw %si,%si
- jz slot
- addl $1514,%edi
+ imulw $757,%si,%dx
+ movzwl %dx,%edi
+ addl $rx,%edi
 slot:
  # Timer work is RX-only. Leave TCP for foreground or idle, but ARP
  # is serviced on every pass: learning is a timestamp and a 6-byte
@@ -488,21 +519,23 @@ ip_frame:
  cmpw $0,stream_owner
  je process
 look_ahead:
- # A foreground frame can occupy the head during a game. The other
- # published slot may still supply UDP without reordering the stream.
- xorw $2,%si
+ # A foreground frame can occupy the head during a game. Scan remaining
+ # published slots for UDP without reordering the stream.
+look_next:
+ addw $2,%si
+ andw $14,%si
+ cmpw tail,%si
+ je notify_only
  movzwl sizes(%si),%ecx
  cmpw $34,%cx
- jb notify_only
- movl $rx,%edi
- testw %si,%si
- jz inspect_next
- addl $1514,%edi
-inspect_next:
+ jb look_next
+ imulw $757,%si,%dx
+ movzwl %dx,%edi
+ addl $rx,%edi
  cmpw $8,12(%di)
- jne notify_only
+ jne look_next
  cmpb $17,23(%di)
- jne notify_only
+ jne look_next
  movw %si,retire
  jmp process
 notify_only:
@@ -525,16 +558,19 @@ process:
  movw retire,%si
  movw $0,sizes(%si)
  cmpw head,%si
- je retire_head
- movw %si,tail
- jmp retired
-retire_head:
- xorw $2,head
+ jne retired
+ addw $2,%si
+ andw $14,%si
+ movw %si,head
 retired:
+ cmpb $0,allow_sti
+ je skip_sti_retired
  sti
+skip_sti_retired:
 send:
  testw %ax,%ax
  jz return
+ movb $0,retry
 resend:
  movw %ax,sent_size
  movw %ax,%cx
@@ -552,30 +588,36 @@ resend:
  movw io_seg,%ds
  movw $1536,%si
 .endif
+.ifdef TELEMETRY
+ pushw %es
+ pushw %bx
+ movw $0xa000,%bx
+ movw %bx,%es
+ movb $12,%es:2
+ popw %bx
+ popw %es
+.endif
  int $0x60
+.ifdef TELEMETRY
+ pushw %es
+ pushw %bx
+ movw $0xa000,%bx
+ movw %bx,%es
+ movb $0,%es:2
+ popw %bx
+ popw %es
+.endif
  popw %es
  popw %ds
  cld
  jnc return
- # RC8 retries only CANT_SEND on the fixed, empty IPv4 ACK.
+ # Wi-Fi optimization: retry CANT_SEND (DH=12) up to 3x on any frame.
  cmpb $12,%dh
  jne failed
- cmpw $60,sent_size
- jne failed
- cmpb $0x45,tx+14
- jne failed
- cmpw $0x2800,tx+16
- jne failed
- cmpw $8,tx+12
- jne failed
- cmpb $6,tx+23
- jne failed
- cmpw $0x1050,tx+46
- jne failed
- cmpb $0,retry
- jne failed
- movb $1,retry
- movw $60,%ax
+ cmpb $3,retry
+ jae failed
+ incb retry
+ movw sent_size,%ax
  jmp resend
 failed:
  movw $2,result
@@ -585,9 +627,21 @@ failed:
 return:
  cmpb $0,sending
  jne finish_call
+ cmpb $0,allow_sti
+ je skip_sti_notify
  sti
+skip_sti_notify:
  callw notify
 finish_call:
+.ifdef TELEMETRY
+ pushw %es
+ pushw %bx
+ movw $0xa000,%bx
+ movw %bx,%es
+ movb $0,%es:0
+ popw %bx
+ popw %es
+.endif
  cli
  movb $0,%cs:retry
  addw $8,%sp
@@ -625,6 +679,15 @@ receiver:
  pushw %ds
  pushw %cs
  popw %ds
+.ifdef TELEMETRY
+ pushw %es
+ pushw %ax
+ movw $0xa000,%ax
+ movw %ax,%es
+ movb $10,%es:4
+ popw %ax
+ popw %es
+.endif
  movw %bx,%dx
  movw tail,%bx
  testw %ax,%ax
@@ -644,10 +707,8 @@ known:
  ja refuse
  movw %dx,owner
  movw %cx,reserved
- movw $rx,%di
- testw %bx,%bx
- jz offer
- addw $1514,%di
+ imulw $757,%bx,%di
+ addw $rx,%di
 offer:
  movw %di,target
 .ifdef UPPER
@@ -703,12 +764,23 @@ complete:
  popw %es
 .endif
  movw %cx,sizes(%bx)
- xorw $2,tail
+ addw $2,%bx
+ andw $14,%bx
+ movw %bx,tail
 discard:
  movw $0,reserved
 invalid:
  popw %ds
 restore:
+.ifdef TELEMETRY
+ pushw %es
+ pushw %ax
+ movw $0xa000,%ax
+ movw %ax,%es
+ movb $0,%es:4
+ popw %ax
+ popw %es
+.endif
  popal
  lssl %cs:irqsp,%esp
  popfw
@@ -733,6 +805,7 @@ handles: .long 0
 mac: .space 6
 busy: .byte 0
 retry: .byte 0
+allow_sti: .byte 0
 sent_size: .word 0
 sp0: .long 0
 ss0: .word 0
@@ -746,9 +819,9 @@ target: .word 0
 head: .word 0
 retire: .word 0
 tail: .word 0
-sizes: .long 0
+sizes: .space 16
 result: .word 0
 .space 256
 irqtop:
-rx: .space 3028
+rx: .space 12112
 tx: .space 1514

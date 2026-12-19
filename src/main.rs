@@ -5,9 +5,12 @@ use wire::*;
 const MAX: usize = 1514;
 // Receive inbox capacity, mirrored by the inbox .space in tcp.S; the
 // two must change together or the shared Stream layout shifts.
-const INBOX: u16 = 576;
+const INBOX: u16 = 4096;
+const TX_MAX: u16 = 1400;
 #[cfg(feature = "upper")]
 core::arch::global_asm!(".set UPPER, 1");
+#[cfg(feature = "telemetry")]
+core::arch::global_asm!(".set TELEMETRY, 1");
 core::arch::global_asm!(
     include_str!("entry.S"),
     include_str!("udp.S"),
@@ -98,7 +101,7 @@ struct Stream {
     room: u16,
     flight: u16,
     available: u16,
-    payload: [u8; 256],
+    payload: [u8; TX_MAX as usize],
     inbox: [u8; INBOX as usize],
 }
 extern "C" {
@@ -167,7 +170,8 @@ unsafe extern "C" fn poll(op: u32, now: u32, p: *const u8, len: usize) -> usize 
                 return 0;
             }
             c.asked = Some(now);
-            return arp_request(o, &mac, r);
+            let target = if c.neighbor != [0; 6] && elapsed(now, c.learned) < 600 { Some(c.neighbor) } else { None };
+            return arp_request(o, &mac, r, target);
         }
         let n = to_size as usize + 8;
         put(&mut o[34..], udp_port);
@@ -224,9 +228,12 @@ unsafe fn enqueue(t: &[u8]) {
     queued += 1;
 }
 
-fn arp_request(o: &mut Frame, m: &[u8; 6], r: Route) -> usize {
+fn arp_request(o: &mut Frame, m: &[u8; 6], r: Route, dst: Option<[u8; 6]>) -> usize {
     o[..60].fill(0);
-    o[..6].fill(255);
+    match dst {
+        Some(t) if t != [0; 6] => o[..6].copy_from_slice(&t),
+        _ => o[..6].fill(255),
+    }
     o[6..12].copy_from_slice(m);
     o[12..22].copy_from_slice(&[8, 6, 0, 1, 8, 0, 6, 4, 0, 1]);
     o[22..28].copy_from_slice(m);
@@ -344,7 +351,7 @@ impl Client {
                             self.ack = seq.wrapping_add(1);
                             self.phase = Data;
                             self.retries = 0;
-                            st.room = word(&t[14..]).min(256);
+                            st.room = word(&t[14..]).min(TX_MAX);
                             st.state = 1;
                             if self.public {
                                 self.pending_ack = true;
@@ -357,7 +364,7 @@ impl Client {
                             if seq != self.ack || accepted > self.sent as u32 {
                                 self.pending_ack = true;
                             } else {
-                                st.room = word(&t[14..]).min(256);
+                                st.room = word(&t[14..]).min(TX_MAX);
                                 if accepted != 0 {
                                     st.payload
                                         .copy_within(accepted as usize..st.flight as usize, 0);
@@ -438,8 +445,11 @@ impl Client {
         }
         if self.phase == Data {
             if st.update != 0 {
-                self.pending_ack = true;
-                st.update = 0
+                st.update = 0;
+                let free = INBOX - st.available;
+                if st.available == 0 || (free >= TX_MAX && free > self.adv_win) {
+                    self.pending_ack = true;
+                }
             }
             // Window re-advertisement: a pure ACK that expands the window
             // is fire-and-forget today, and a lost one strands the peer in
@@ -483,7 +493,8 @@ impl Client {
             self.retries += 1;
         }
         if self.phase == Arp {
-            return arp_request(o, m, r);
+            let target = if self.remote != [0; 6] && self.retries <= 2 { Some(self.remote) } else { None };
+            return arp_request(o, m, r, target);
         }
         let t = &mut o[34..];
         t[..20].fill(0);
@@ -505,7 +516,7 @@ impl Client {
         // the previously advertised value, capped at what is actually
         // free, until at least 128 bytes are free or the inbox drains.
         let free = INBOX - st.available;
-        let adv = if free < 128 && st.available != 0 {
+        let adv = if free < TX_MAX && st.available != 0 {
             self.adv_win.min(free)
         } else {
             free
