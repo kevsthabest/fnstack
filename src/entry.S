@@ -424,10 +424,32 @@ switch:
  popw %fs
  pushw %cs
  popw %ds
+ # Preserve caller IF on foreground INT 2Fh calls: DPMI INT 31h/0300h
+ # callers (e.g. DOOM NetISR) enter with IF=0 and must not be unmasked
+ # mid-reflection. Tick passes (ticking != 0) keep normal STI behavior.
+ movb $1,allow_sti
+ cmpb $0,ticking
+ jne allow_sti_set
+ movw ss0,%es
+ movw sp0,%bx
+ testw $0x0200,%es:4(%bx)
+ jnz allow_sti_set
+ movb $0,allow_sti
+allow_sti_set:
  pushw %cs
  popw %es
  cld
+.ifdef TELEMETRY
+ pushw %es
+ movw $0xa000,%bx
+ movw %bx,%es
+ movb $14,%es:0
+ popw %es
+.endif
+ cmpb $0,allow_sti
+ je skip_sti_entry
  sti
+skip_sti_entry:
  subw $8,%sp
  cmpb $0x12,%al
  jne not_send
@@ -531,7 +553,10 @@ process:
 retire_head:
  xorw $2,head
 retired:
+ cmpb $0,allow_sti
+ je skip_sti_retired
  sti
+skip_sti_retired:
 send:
  testw %ax,%ax
  jz return
@@ -552,7 +577,25 @@ resend:
  movw io_seg,%ds
  movw $1536,%si
 .endif
+.ifdef TELEMETRY
+ pushw %es
+ pushw %bx
+ movw $0xa000,%bx
+ movw %bx,%es
+ movb $12,%es:2
+ popw %bx
+ popw %es
+.endif
  int $0x60
+.ifdef TELEMETRY
+ pushw %es
+ pushw %bx
+ movw $0xa000,%bx
+ movw %bx,%es
+ movb $0,%es:2
+ popw %bx
+ popw %es
+.endif
  popw %es
  popw %ds
  cld
@@ -585,9 +628,21 @@ failed:
 return:
  cmpb $0,sending
  jne finish_call
+ cmpb $0,allow_sti
+ je skip_sti_notify
  sti
+skip_sti_notify:
  callw notify
 finish_call:
+.ifdef TELEMETRY
+ pushw %es
+ pushw %bx
+ movw $0xa000,%bx
+ movw %bx,%es
+ movb $0,%es:0
+ popw %bx
+ popw %es
+.endif
  cli
  movb $0,%cs:retry
  addw $8,%sp
@@ -625,6 +680,15 @@ receiver:
  pushw %ds
  pushw %cs
  popw %ds
+.ifdef TELEMETRY
+ pushw %es
+ pushw %ax
+ movw $0xa000,%ax
+ movw %ax,%es
+ movb $10,%es:4
+ popw %ax
+ popw %es
+.endif
  movw %bx,%dx
  movw tail,%bx
  testw %ax,%ax
@@ -709,6 +773,15 @@ discard:
 invalid:
  popw %ds
 restore:
+.ifdef TELEMETRY
+ pushw %es
+ pushw %ax
+ movw $0xa000,%ax
+ movw %ax,%es
+ movb $0,%es:4
+ popw %ax
+ popw %es
+.endif
  popal
  lssl %cs:irqsp,%esp
  popfw
@@ -733,6 +806,7 @@ handles: .long 0
 mac: .space 6
 busy: .byte 0
 retry: .byte 0
+allow_sti: .byte 0
 sent_size: .word 0
 sp0: .long 0
 ss0: .word 0

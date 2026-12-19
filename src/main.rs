@@ -6,8 +6,17 @@ const MAX: usize = 1514;
 // Receive inbox capacity, mirrored by the inbox .space in tcp.S; the
 // two must change together or the shared Stream layout shifts.
 const INBOX: u16 = 576;
-#[cfg(feature = "upper")]
+// The feature .set symbols must live in ONE global_asm block:
+// with two separate blocks, LLVM's assembler only carries the
+// first block's .set into the entry.S unit, so an upper+telemetry
+// build silently lost TELEMETRY (verified 2026-12-19: the
+// upper+telemetry binary was byte-identical to upper-only).
+#[cfg(all(feature = "upper", feature = "telemetry"))]
+core::arch::global_asm!(".set UPPER, 1\n.set TELEMETRY, 1");
+#[cfg(all(feature = "upper", not(feature = "telemetry")))]
 core::arch::global_asm!(".set UPPER, 1");
+#[cfg(all(feature = "telemetry", not(feature = "upper")))]
+core::arch::global_asm!(".set TELEMETRY, 1");
 core::arch::global_asm!(
     include_str!("entry.S"),
     include_str!("udp.S"),
