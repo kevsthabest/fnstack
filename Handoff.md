@@ -769,3 +769,24 @@ but the reflection, if any, is not separable by masking — the
 game's transmit supply itself depends on interrupt-time service
 inside the tick pass. The deciding discriminator is now NP2
 (no callback at all, FNIPX seat), already staged.
+
+### NP2 verdict — the callback is cleared (2026-12-19)
+
+Run record from the FNDRIVE seat (their Handoff): FNIPXNP2
+(no callback, NetISR pump) on the 0.4b stack (FNUBENCH restored
+to 81a2f816), consoleplayer 1, bidirectional capture. NP2
+connected, ran ~9 minutes to E1M2 at a decaying ~18 FPS best,
+then hard-locked — coherent frozen frame, no text-dump garbage.
+Wire: 467/795 packets at a healthy late-window ~17-22 pkt/s
+(not TX-starved); the DynaBook stops abruptly mid-flow; ARP
+clean again.
+
+The INT 1Ch callback complex is therefore cleared: the lock
+survives with the tick entirely out of the loop. The exclusion
+list now stands at four — the FNIPX fatal send-error path, ARP
+starvation (0.4b), the 2C tick mask (0.4c), and the callback
+itself. Remaining shared layers, as framed by the FNDRIVE seat:
+FNSTACK's core step()/ring/ATHPKT path under sustained UDP
+load, FNIPX's foreground dispatch/ECB machinery, and DOOM's
+DPMI/NetISR interaction with the resident drivers. No build
+requested; the re-aim is the owner's to shape.
