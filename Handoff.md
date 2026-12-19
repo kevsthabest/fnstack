@@ -26,7 +26,7 @@ before starting it; leave the result here when you stop.
 
 | Date | Who | Step claimed | Branch | State |
 |---|---|---|---|---|
-| 2026-12-19 | FNDRIVE seat (owner's direct instruction) | preserve-IF (D4) + telemetry bundle patch | agent/fnstack/preserve-if-and-telemetry | claimed |
+| 2026-12-19 | FNDRIVE seat (owner's direct instruction) | preserve-IF (D4) + telemetry bundle patch | agent/fnstack/preserve-if-and-telemetry | released · emulator suite PASS; FNUPPERT telemetry-loss in the bundle patch found and fixed (see PR) |
 | 2026-12-17 | Codex | timeout and safety audit | agent/codex/timeout-audit | released |
 | 2026-12-16 | Codex | 0.1 RC6 reuse audit | agent/codex/phase0 | released · 35b1589 |
 | 2026-12-16 | Codex | 0.2 ABI contract | agent/codex/phase0 | released · 35b1589 |
