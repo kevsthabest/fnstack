@@ -56,7 +56,7 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Luna | 0.3v FNUPPER hardware PASS | agent/fnstack/qemu-guest-run | released · 8ca0ef0 |
 | 2026-12-16 | Codex | 0.5c LOADHIGH qualification review | agent/codex/phase0 | released |
 | 2026-12-17 | Luna (FNDRIVE seat) | Coordinated timeout-audit staging to DynaBook via AGENTD | agent/codex/timeout-audit | released |
-| 2026-12-19 | Luna | 0.4d D4 allow_sti fix: outer_sti boundary latch (owner's ruling via FNDRIVE seat) | agent/fnstack/wifi-opt-arm-a | claimed |
+| 2026-12-19 | Luna | 0.4d D4 allow_sti fix: outer_sti boundary latch (owner's ruling via FNDRIVE seat) | agent/fnstack/wifi-opt-arm-a | released |
 
 ## Phase 0 decision update · 0.5c · 2026-12-16
 
@@ -453,3 +453,36 @@ external callers (CS != %cs, busy == 0), latch it in udp.S
 idle: from the INT 28h frame, simplify switch: to consult
 outer_sti, and fix emulate.py to clear IF on INT 2Fh with
 a poll() IF assertion as the regression.
+
+### 0.4d D4 allow_sti fix landed — wifi-opt-arm-a
+
+Same fix as on agent/fnstack/preserve-if-and-telemetry (see that
+branch's 0.4d entry for the full root-cause record): outer_sti
+latched only at the external boundary (mux foreign-CS check, plus
+the INT 28h idle entry in udp.S work_idle); switch derives
+allow_sti from outer_sti, clobbering no registers. The 8-slot
+ring and receiver are untouched, per the audit. Emulator: INT 2Fh
+hook clears live IF on entry; new D4 regression samples EFLAGS at
+the packet-driver send hook during a timed TCP connect for both
+outer polarities.
+
+Build (upper-only, replicating build.py's upper section — the
+low build's "resident target exceeded" predates this fix on this
+branch, verified on the pristine tip): FNUPPER.COM 34,757 B,
+sha256 741399653a5d7f14bb458261dbb5be8b5b350f27562f515fd16b4b
+50b082518e. Resident: UMB 39,120 B + conventional 3,056 B =
+42,176 B total; top 39,120 is under this branch's 0xA000 linker
+cap, which the linker ASSERT enforces and passes.
+
+Emulator evidence, stated plainly: the D4 regression is red on
+the pre-fix FNUPPER (probe assertion at a wait-attempt send) and
+green on this build, verified in an isolated run (install, ARP
+learn, D4 section) against the --upper image. The FULL --upper
+suite does not pass on this branch, for reasons reproduced
+identically on the pristine tip and unrelated to 0.4d: the size
+assert at tests/emulate.py:176 still carries the mainline
+24 KiB constant against this branch's owner-ruled 0xA000 cap,
+and early UDP sections assert the pre-wifi-opt receiver/send
+conventions (inject ES:DI check; a send_udp loss expectation).
+Those constants were left as found — reconciling the inherited
+suite with the wifi-opt branch is a separate call for the owner.
