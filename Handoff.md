@@ -56,6 +56,7 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Luna | 0.3v FNUPPER hardware PASS | agent/fnstack/qemu-guest-run | released · 8ca0ef0 |
 | 2026-12-16 | Codex | 0.5c LOADHIGH qualification review | agent/codex/phase0 | released |
 | 2026-12-17 | Luna (FNDRIVE seat) | Coordinated timeout-audit staging to DynaBook via AGENTD | agent/codex/timeout-audit | released |
+| 2026-12-19 | Luna | 0.4d D4 allow_sti fix: outer_sti boundary latch (owner's ruling via FNDRIVE seat) | agent/fnstack/preserve-if-and-telemetry | claimed |
 
 ## Phase 0 decision update · 0.5c · 2026-12-16
 
