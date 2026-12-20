@@ -486,3 +486,15 @@ and early UDP sections assert the pre-wifi-opt receiver/send
 conventions (inject ES:DI check; a send_udp loss expectation).
 Those constants were left as found — reconciling the inherited
 suite with the wifi-opt branch is a separate call for the owner.
+
+### 0.4d hardware verdict — Arm A receive path alive (2026-12-20)
+
+Owner-reported from the FNSTACK seat's chat (2026-12-20 ~00:02
+AST): on the 0.4d FNUPPER staged in C:\ARM_A (FNUBENCH
+configured from 74139965...), FNDRIVEW mapped the drive and a
+download completed. The pre-fix build on the same path answered
+0 of 35 ARP probes and never formed a connection; this build
+processes inbound traffic and completes a transfer. The D4
+outer_sti latch is therefore proven on hardware, not only in
+the emulator. Speed figures and the capture record belong to
+the FNDRIVE seat's Handoff for the same run.
