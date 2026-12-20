@@ -56,7 +56,7 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Luna | 0.3v FNUPPER hardware PASS | agent/fnstack/qemu-guest-run | released · 8ca0ef0 |
 | 2026-12-16 | Codex | 0.5c LOADHIGH qualification review | agent/codex/phase0 | released |
 | 2026-12-17 | Luna (FNDRIVE seat) | Coordinated timeout-audit staging to DynaBook via AGENTD | agent/codex/timeout-audit | released |
-| 2026-12-19 | Luna | 0.4d D4 allow_sti fix: outer_sti boundary latch (owner's ruling via FNDRIVE seat) | agent/fnstack/preserve-if-and-telemetry | claimed |
+| 2026-12-19 | Luna | 0.4d D4 allow_sti fix: outer_sti boundary latch (owner's ruling via FNDRIVE seat) | agent/fnstack/preserve-if-and-telemetry | released |
 
 ## Phase 0 decision update · 0.5c · 2026-12-16
 
@@ -383,3 +383,36 @@ AUTOEXEC.BAT and the boot profiles are unchanged.
 This is staging only. No hardware qualification is claimed; the
 test sequence (Stages A-C in the FNDRIVE repo Handoff) waits for
 the owner's explicit go.
+
+### 0.4d D4 allow_sti fix landed — preserve-if-and-telemetry
+
+Root cause (external audit, FNDRIVE-seat verified): D4's switch
+read the IF bit from the frame at ss0:sp0. During a foreground
+wait, that frame belongs to a nested internal INT 2Fh call (wait
+attempts, tcp pump, idle service), whose IF the delivering INT
+had already cleared — so allow_sti was 0 for the whole wait, the
+packet driver's receive interrupt stayed masked, and wait_check
+polled a frozen clock into its watchdog (the Arm A dead receive
+path; TX survived because the first send is synchronous).
+
+Fix, per the audited spec: a new byte outer_sti (init 1) is
+latched ONLY at the external boundary — in mux, when no pass is
+in progress and the interrupted CS is not the stack's own, from
+that frame's IF bit; and in udp.S work_idle from the INT 28h
+caller's frame (the D7F2 it issues is internal, so mux would
+keep the old latch). switch now derives allow_sti from
+outer_sti (ticking passes keep STI), clobbering no registers.
+DOOM's IF=0 DPMI NetISR entries still latch 0 and stay masked —
+D4's intent is preserved.
+
+Emulator: the INT 2Fh hook now clears live IF on entry like a
+real CPU (the pushed frame keeps the caller's IF), and a new
+regression samples EFLAGS at the packet-driver send hook —
+inside the pass, after its STI decision — during a timed TCP
+connect, for both outer polarities. Verified red on the pre-fix
+code (a wait-attempt retransmission went out masked despite an
+IF=1 caller) and green on the fix; the rest of the suite is
+unchanged-green on both.
+
+Builds (unconfigured): FNSTACK.COM 19,989 B sha256 14c8bc50...,
+FNUPPER.COM 20,673 B sha256 160a96d7....

@@ -25,7 +25,7 @@ def run(start,stop):
     assert reg('CS')*16+reg('IP')==stop,(hex(reg('IP')),hex(reg('SP')))
 def pointer(seg,off):return reg(seg)*16+reg(off)
 def intr(u,n,_):
-    global mux,receiver,size,fail,exit_code,mux_seg,strategy,allocated,callback_seg
+    global mux,receiver,size,fail,exit_code,mux_seg,strategy,allocated,callback_seg,if_probe_hits
     a=reg('AX')
     if n==0x21:
         if a in (0x5800,0x5801) or a>>8 in (0x48,0x49):
@@ -89,6 +89,10 @@ def intr(u,n,_):
         u.mem_write(pointer('SS','SP'),frame)
         reg('CS',mux_seg)
         reg('IP',mux)
+        # A real CPU clears IF on interrupt entry; the pushed frame
+        # keeps the caller's IF. Without this, nested internal calls
+        # presented the live flag and the 0.4d bug passed blind.
+        reg('EFLAGS',reg('EFLAGS')&~0x200)
         if launching and a==0xd7f1 and (out or '--rc8' in sys.argv or '--doswifi' in sys.argv):
             u.emu_stop()
     elif n==0x60:
@@ -116,6 +120,9 @@ def intr(u,n,_):
                 return
             u.mem_write(pointer('ES','DI'),mac)
         elif a==0x400:
+            if if_probe is not None:
+                assert ((reg('EFLAGS')>>9)&1)==if_probe
+                if_probe_hits+=1
             assert conventional(reg('DS'),reg('SI'),reg('CX'))
             out.append(bytes(u.mem_read(pointer('DS','SI'),reg('CX'))))
             if fail:
@@ -133,6 +140,8 @@ messages=[]
 launching=False
 clock_gate=iter(())
 clock_step=0
+if_probe=None
+if_probe_hits=0
 fail=False
 u.hook_add(UC_HOOK_INTR,intr)
 u.mem_write(0x8003,b'PKT DRVR')
@@ -166,11 +175,11 @@ if upper:
 print('TSR paragraphs',size//16,'bytes',size)
 assert size<=24576
 if upper: print("UMB",size,"conventional",191*16,"total",size+191*16)
-def invoke(addr,ax,interrupt=False,segment=None):
+def invoke(addr,ax,interrupt=False,segment=None,flags=0x0202):
     reg('CS',segment if segment is not None else base>>4)
     reg('SS',0x5000)
     reg('AX',ax)
-    frame=pack('<HH',0x100,0x6000)+(b'\x02\x02' if interrupt else b'')
+    frame=pack('<HH',0x100,0x6000)+(pack('<H',flags) if interrupt else b'')
     reg('ESP',0xabcd0100-len(frame))
     u.mem_write(0x50100-len(frame),frame)
     saved=[reg(n) for n in ['EBX','ECX','EDX','ESI','DS']]
@@ -852,3 +861,34 @@ game_tick()
 assert send2(b'ticklearned')==0
 assert api(0x11,1,uh)==0 and api(3,1)==0
 print('PASS ARP traffic refresh, foreign-source rejection, timer-pass ARP learning')
+
+
+# D4 boundary latch (0.4d): during a timed TCP connect, frames the
+# stack transmits from inside wait attempts (the SYN retransmits)
+# must be sent under the OUTER caller's IF — unmasked when the
+# external caller entered with IF=1, masked when it entered with
+# IF=0 (DOOM's DPMI NetISR). The probe samples EFLAGS at the
+# packet-driver send hook, inside the pass. A build that reads the
+# nested attempt frame's IF (always clear — the delivering INT
+# cleared it) sends the retransmits masked and fails the IF=1 arm.
+# The INT 2Fh hook now also clears live IF on entry, like a CPU.
+assert api(2,0,2)==0
+clock_step=1
+stream_request(wait=100)
+u.mem_write(0x46c,pack('<I',800))
+if_probe=1
+if_probe_hits=0
+assert api(0x20,2)==0xff07
+assert if_probe_hits>0
+if_probe=None
+stream_request(wait=100)
+u.mem_write(0x46c,pack('<I',800))
+if_probe=0
+if_probe_hits=0
+reg('BX',2)
+assert invoke(mux,0xd720,True,flags=0x0002)==0xff07
+assert if_probe_hits>0
+if_probe=None
+clock_step=0
+assert api(3,2)==0
+print('PASS D4 boundary latch: wait-attempt transmissions keep the outer caller IF')

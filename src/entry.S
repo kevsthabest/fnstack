@@ -371,6 +371,27 @@ mux:
  jne chain
  testb %al,%al
  jz query
+ # Latch the external caller's IF into outer_sti (0.4d). A call is
+ # external only when no pass is in progress and the interrupted CS
+ # is not ours: nested internal calls (wait attempts, pumps, the
+ # idle service) arrive with a frame whose IF the delivering INT
+ # already cleared, so their frames must never be consulted.
+ cmpb $0,%cs:busy
+ jne mux_latched
+ pushw %bp
+ movw %sp,%bp
+ pushw %bx
+ movw %cs,%bx
+ cmpw %bx,4(%bp)
+ je mux_nested
+ movb $1,%cs:outer_sti
+ testw $0x0200,6(%bp)
+ jnz mux_nested
+ movb $0,%cs:outer_sti
+mux_nested:
+ popw %bx
+ popw %bp
+mux_latched:
  cmpb $4,%al
  jbe api
  cmpb $0x10,%al
@@ -424,16 +445,20 @@ switch:
  popw %fs
  pushw %cs
  popw %ds
- # Preserve caller IF on foreground INT 2Fh calls: DPMI INT 31h/0300h
- # callers (e.g. DOOM NetISR) enter with IF=0 and must not be unmasked
- # mid-reflection. Tick passes (ticking != 0) keep normal STI behavior.
+ # Preserve the external caller's IF on foreground passes: DPMI
+ # INT 31h/0300h callers (e.g. DOOM NetISR) enter with IF=0 and must
+ # not be unmasked mid-reflection. The decision reads outer_sti,
+ # latched at the external boundary (mux, or the INT 28h idle
+ # entry): the frame at ss0:sp0 during a long wait belongs to a
+ # nested internal call, whose IF the delivering INT cleared, so
+ # the previous current-frame check masked every wait and starved
+ # the packet driver's receive interrupt (0.4d). Tick passes
+ # (ticking != 0) keep normal STI behavior.
  movb $1,allow_sti
  cmpb $0,ticking
  jne allow_sti_set
- movw ss0,%es
- movw sp0,%bx
- testw $0x0200,%es:4(%bx)
- jnz allow_sti_set
+ cmpb $0,outer_sti
+ jne allow_sti_set
  movb $0,allow_sti
 allow_sti_set:
  pushw %cs
@@ -807,6 +832,7 @@ mac: .space 6
 busy: .byte 0
 retry: .byte 0
 allow_sti: .byte 0
+outer_sti: .byte 1
 sent_size: .word 0
 sp0: .long 0
 ss0: .word 0
