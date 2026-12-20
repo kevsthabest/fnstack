@@ -405,3 +405,21 @@ stands; FNUPPER-only per the ruling). Configured FNUBENCH
 If Option 6 lacks a ~40 KiB contiguous UMB, the pre-decided
 fallback is 6 RX slots + 2,800 B inbox. The permanent cap
 question opens only if Arm A beats Arm B.
+
+Arm A hardware result (2026-12-19 evening, FNDRIVE seat):
+the wifi-opt FNUPPER's RECEIVE PATH IS DEAD on real
+hardware while foreground TX works. Evidence: (1) map
+attempts emit well-formed ARP requests (13 in the final
+run) and nothing else; (2) LAZYDOG, neighbor entry deleted,
+sent 35 ARP requests to .60 and got ZERO replies (no ARP,
+no ICMP) — the stack answers nothing; (3) the environment
+is exonerated: AGENTD's stack runs fine over the same
+ATHPKT/card/AP in the same boots, the A/B server is up,
+LAZYDOG's static-ARP entries were removed without change.
+The full emulator suite PASSES on this branch (incl.
+"RX-only delivery" and ARP cases), so the defect sits in
+the seam the emulator fakes: the real ATHPKT receiver
+upcall into the new 8-slot ring. The pre-patch 0.4b build
+receives fine on the same hardware. FNDRIVEW map fails
+0x15 (ERR_NOTREADY) at connect; Arm A's legs cannot run
+until RX is fixed.
