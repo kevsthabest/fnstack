@@ -423,3 +423,32 @@ upcall into the new 8-slot ring. The pre-patch 0.4b build
 receives fine on the same hardware. FNDRIVEW map fails
 0x15 (ERR_NOTREADY) at connect; Arm A's legs cannot run
 until RX is fixed.
+
+CORRECTION + ROOT CAUSE (2026-12-19 night, external audit,
+verified firsthand by the FNDRIVE seat): the Arm A dead-RX
+cause is NOT the 8-slot ring or the ATHPKT upcall — the
+audit's disassembly verifies receiver:/ring clean, and this
+seat re-verified the actual mechanism in source:
+entry.S:430-437 (the D4 allow_sti check) reads the IF bit
+from the frame at ss0:sp0. For NESTED internal INT 2Fh
+calls (wait.S attempt loop, tcp.S pump D7F1, udp.S idle
+D7F2) that frame is the nested one, whose IF is always 0
+(the INT instruction cleared it), so allow_sti=0 and all
+three sti sites are skipped for the whole wait: ATHPKT's
+RX IRQ and the PIT tick stay masked, wait_check polls a
+frozen clock until its 262,144-poll watchdog aborts
+(FF07 -> FNDRIVEW 0x15). TX works because the first send
+is synchronous. tests/emulate.py masked it: its INT 2Fh
+hook packs FLAGS without clearing EFLAGS.IF, so Unicorn
+never modeled the nested IF=0. The same D4 code is on
+agent/fnstack/preserve-if-and-telemetry — it carries the
+same bug. This seat's earlier "no ARP replies on the
+wire" claim was ALSO wrong: a raw signature scan of
+capture-20261219-211509 finds 24 LAZYDOG ARP replies —
+the seat's structured parser missed the unicast egress
+encapsulation. LAZYDOG replied in ~1 ms; the stack never
+heard it. Proposed fix (audit): latch outer_sti only from
+external callers (CS != %cs, busy == 0), latch it in udp.S
+idle: from the INT 28h frame, simplify switch: to consult
+outer_sti, and fix emulate.py to clear IF on INT 2Fh with
+a poll() IF assertion as the regression.
