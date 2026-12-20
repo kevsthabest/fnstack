@@ -498,3 +498,19 @@ processes inbound traffic and completes a transfer. The D4
 outer_sti latch is therefore proven on hardware, not only in
 the emulator. Speed figures and the capture record belong to
 the FNDRIVE seat's Handoff for the same run.
+
+### 0.4d addendum — file-leg rates; FNIPX freeze NOT cured (2026-12-20)
+
+Rates for the run above, from the FNDRIVE seat's record:
+download ~79 KB/s (53 s), upload ~20 KB/s (211 s, ~68 ms per
+WRITE — a tick-quantized pacing hypothesis, unproven),
+hash-clean both ways, zero errors. Scoreboard: Arm A 79 down /
+20 up vs the 0.4b baseline's ~30 down and Arm B's >=140 down.
+
+The FNIPXNP2 DOOM leg on this same build hard-locked at
++78.8 s (lock #10, classic wire signature; FNDRIVE seat's
+Handoff has the full verdict). So the latch is proven for the
+file legs and does not cure the netplay freeze — consistent
+with the freeze being a separate mechanism; this build was
+commissioned for the dead receive path, and that defect is
+closed.
