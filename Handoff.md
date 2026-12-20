@@ -414,5 +414,5 @@ code (a wait-attempt retransmission went out masked despite an
 IF=1 caller) and green on the fix; the rest of the suite is
 unchanged-green on both.
 
-Builds (unconfigured): FNSTACK.COM 19,989 B sha256 14c8bc50...,
-FNUPPER.COM 20,673 B sha256 160a96d7....
+Builds (unconfigured): FNSTACK.COM 20,093 B sha256 14c8bc50...,
+FNUPPER.COM 20,777 B sha256 160a96d7....
