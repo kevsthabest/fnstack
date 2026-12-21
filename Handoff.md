@@ -542,3 +542,14 @@ the ALi audio stack (HDPMI32I/VSBHDA lineage) is the prime
 remaining suspect, and the next split (bare + HDPMI32I) belongs
 to that hunt, not to this repo. FNSTACK was already exonerated
 by lock #11; nothing in this result points back into the stack.
+
+### Freeze split 2 — HDPMI32i cleared; VSBHDA complex vs NECXWR (2026-12-21)
+
+Pointer from the FNDRIVE seat (their Handoff has the full
+verdict): the bare + HDPMI32I soak survived ~32 minutes, and
+PICCHK read IRQ11 UNMASKED at both checks — HDPMI32i is
+genuinely cleared, instrument-verified, not just by survival.
+The freeze hunt is down to two Option 6 residents: the VSBHDA
+audio complex (QPIEMU/ALIASET) versus NECXWR. Neither is in
+this repo; recorded here only to close the discriminator chain
+this seat has been logging.
