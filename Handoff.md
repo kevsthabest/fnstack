@@ -528,3 +528,17 @@ FNIPX's own machinery, ATHPKT, DOOM's DPMI/NetISR interaction,
 or the Option 6 environment. From this seat's side the freeze
 hunt is closed unless a future discriminator points back into
 the stack; the detailed note went to the FNIPX seat.
+
+### Freeze discriminator — bare boot survives; Option 6 residents convicted (2026-12-21)
+
+Pointer from the FNDRIVE seat (their Handoff has the full
+verdict): the bare-boot FNIPXDT soak — ATHPKT + FNIPXDT + DOOM
+under JemmEx only, no HDPMI, no audio residents, no AGENTD —
+SURVIVED ~43 minutes with a clean exit (rx 47,229 / tx 23,120 /
+0 tx fails), far past every previous lock point (worst: lock
+#11 at +747.5 s). ATH5K/ATHPKT, JemmEx, FNIPXDT and DOOM are
+cleared. The freeze is convicted to Option 6's extra residents —
+the ALi audio stack (HDPMI32I/VSBHDA lineage) is the prime
+remaining suspect, and the next split (bare + HDPMI32I) belongs
+to that hunt, not to this repo. FNSTACK was already exonerated
+by lock #11; nothing in this result points back into the stack.
