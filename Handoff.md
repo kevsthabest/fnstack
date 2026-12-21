@@ -514,3 +514,17 @@ file legs and does not cure the netplay freeze — consistent
 with the freeze being a separate mechanism; this build was
 commissioned for the dead receive path, and that defect is
 closed.
+
+### Freeze discriminator — Arm B locks too; not FNSTACK-specific (2026-12-20)
+
+Pointer from the FNDRIVE seat (their Handoff has the full
+verdict): the Arm B FNIPXD soak — the direct-to-ATHPKT TSR, no
+FNSTACK anywhere in the path — hard-locked at +747.5 s (lock
+#11), identical wire signature, ~35 pkt/s steady until the
+stop. Combined with lock #10 on the 0.4d wifi-opt build, the
+freeze is now excluded from every FNSTACK variant and from
+FNSTACK's absence alike: it lives in a layer both arms share —
+FNIPX's own machinery, ATHPKT, DOOM's DPMI/NetISR interaction,
+or the Option 6 environment. From this seat's side the freeze
+hunt is closed unless a future discriminator points back into
+the stack; the detailed note went to the FNIPX seat.
