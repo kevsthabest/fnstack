@@ -640,3 +640,23 @@ BIG TEST DONE fails=0. Rates are flat against the small-file
 runs (PUT ~44–46, GET ~30 KB/s) — no degradation at scale and
 no stall across a 4.5-minute continuous GET. Session total
 across the day's FNAGENTD runs: ~18.7 MiB, zero errors.
+
+### FNAGENTD lockout, sticky, reboot legs — PASS (2026-12-22)
+
+Same C:\FNAG setup (logs: fnagentd-src\fnag-lockout.log,
+fnag-reboot.log, C:\FNAG\AGENTD.LOG). Lockout under live
+fire: three bad AUTHs drew 530, 530, 421 in 0.3 s; a good
+login during the 60 s lockout was RST at accept with no
+banner; after expiry the ferry login worked again. Sticky
+counter state machine via EXEC: seeded flag "2", first
+FNAGENTD /STICKY exited 1 and rewrote the flag to "1",
+second exited 0 and deleted it. REBOOT STICKY: replied
+"Rebooting", logged, warm-booted the machine, and wrote
+C:\FNAG\STICKY = 10 (STICKYCOUNT from AGENTD.CFG) — verified
+by GET after relaunch; flag then deleted. Auto-reload after
+the boot is a boot-profile property, not a daemon one: the
+Option 6 chain loads the legacy stack and has no FNAGENTD
+step, so the daemon was relaunched by hand (RUNFN2.BAT +
+FNAGENTD.COM). Wiring FNAGENTD into a profile is a separate
+decision. FNAGENTD's hardware matrix is now complete: core
+verbs, stability/speed, large files, lockout, sticky, reboot.
