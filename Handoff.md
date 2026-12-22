@@ -521,3 +521,33 @@ Branch: `feat/fnstack-v2-default-stack`.
   `FNIPX` + `FNDRIVE` + live Wi-Fi play and AGENTD-over-`D724`/`D725` remain
   subsequent steps.
 
+
+### FN2 BAT fix — DNS stage uses an explicit resolver (2026-12-22)
+
+The first C:\FN2 hardware run passed load/presence/DHCP/ping and
+failed stage 5 (FNDNS example.com) because the DHCP-supplied
+router (192.168.2.1) returns NXDOMAIN for example.com on this
+LAN — verified independently from LAZYDOG (Windows nslookup to
+the router fails the same way; the router resolves other names,
+and 1.1.1.1/8.8.8.8 resolve example.com). bench/RUNFN2.BAT now
+queries 1.1.1.1 explicitly, with the reason in a REM block. New
+RUNFN2.BAT: 2,174 B, sha256 a775a74383ea4cc6ac1913b7ffa54ebe7
+669ea06710b34ea95497a265dc77bf5. Note: the dynabook-agentd
+fnstack2.json manifest still pins the old BAT hash (2188099d…) —
+a re-pin follow-up belongs to that repo.
+
+### FN2 hardware qualification — FN2_PASS (2026-12-22)
+
+Second run with the fixed BAT, fresh Option 6 boot, evidence
+collected via fixed_package collect (LAZYDOG
+fnstack2-evidence-run2): FN2.LOG ends FN2_PASS with zero
+FN2_FAIL lines. FNUPPER LH-loaded in DHCP mode (PSP=D009,
+block=0FF7, low=0681; MEM1: 40,608 B UMB + 3,072 B
+conventional, 610 KiB free), presence OK, FNDHCP live lease
+192.168.2.213 (gw/dns 192.168.2.1), FNPING gw 4/4 replies at
+1–2 ticks, FNDNS example.com via 1.1.1.1 -> 172.66.147.243
+(matches LAZYDOG's own 1.1.1.1 result). FNSTACK v2.0's core
+(UMB fit, DHCP, ICMP, DNS over the D7 API) is hardware-
+qualified on the C:\FN2 criteria. Still open as separate legs:
+FNFTP live transfer, combined FNUPPER+FNIPX+FNDRIVE, AGENTD
+over D724/D725, and any default-profile switch off mTCP.
