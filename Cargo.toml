@@ -1,12 +1,22 @@
 [package]
-name="fnstack"
-version="0.1.0"
-edition="2021"
+name = "fnstack"
+version = "0.2.0"
+edition = "2021"
+
+[lib]
+name = "fnstack"
+path = "src/lib.rs"
+
+[[bin]]
+name = "fnstack"
+path = "src/main.rs"
+
 [features]
-upper=[]
-telemetry=[]
+upper = []
+telemetry = []
+
 [profile.release]
-opt-level="z"
-lto=true
-panic="abort"
-codegen-units=1
+opt-level = "z"
+lto = true
+panic = "abort"
+codegen-units = 1

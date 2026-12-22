@@ -3,11 +3,17 @@
 Coordination file for everyone working on this project. Claim a step here
 before starting it; leave the result here when you stop.
 
-## Current state (2026-12-16)
+## Current state (2026-12-22)
 
-- Specs locked: FNSTACK v0.4 (SPEC.md), FNDRIVE v0.7, FNIPX v0.1 — all
-  owner decisions ruled (see SPEC §8 / FNDRIVE §9).
-- See 0.5c for the current decision. LOADHIGH and IPXNET registration passed on hardware. Full combined qualification remains open.
+- Programme PRs merged to `main`: `fnstack` `73216a3` (PRs #1–#2), `fnipx`
+  `c264f25` (PRs #1–#4), `fndrive` `0e40c5c` (PR #1).
+- FNSTACK v2.0 default FreeDOS network stack implemented and offline-verified on
+  branch `feat/fnstack-v2-default-stack` (from `73216a3`). Physical DynaBook
+  qualification remains **unverified** / pending owner go-ahead via coordinator.
+- Historical baseline (2026-12-16): Specs locked at FNSTACK v0.4, FNDRIVE v0.7,
+  FNIPX v0.1 — all owner decisions ruled (see SPEC §8 / FNDRIVE §9). See 0.5c
+  for the historical decision; LOADHIGH and IPXNET registration passed on
+  hardware. Full combined qualification remains open.
 - Sibling repos: `kevsthabest/fndrive`, `kevsthabest/fnipx`. FerricNet
   itself lives in `kevsthabest/dynabook-agentd`; the drivers lineage is
   `kevsthabest/ferric-drivers`.
@@ -18,7 +24,10 @@ before starting it; leave the result here when you stop.
   not LAN broadcast. Settled in FNSTACK-SPEC §5; do not re-open.
 - TCP does not get embedded in FNDRIVE. The stack is the shared layer;
   settled in FNDRIVE v0.4+.
-- FNSTACK and AGENTD/transient FerricNet clients are not concurrent in v1.
+- FNSTACK v2.0 adds a passive TCP server (`D724`/`D725`) to support porting
+  AGENTD onto FNSTACK while retaining 100% v1 ABI compatibility
+  (`D700 DX=0100h`, `FNIPX` `CX=1`, `FNDRIVE` `CX=2`). In v1, FNSTACK and
+  AGENTD/transient FerricNet clients were not concurrent.
 - The RC7 crash lesson is contractual: callback return paths are specified
   and tested, never implementation details.
 
@@ -26,6 +35,7 @@ before starting it; leave the result here when you stop.
 
 | Date | Who | Step claimed | Branch | State |
 |---|---|---|---|---|
+| 2026-12-22 | Neon | FNSTACK v2.0 default FreeDOS stack | feat/fnstack-v2-default-stack | released · offline-tested; DynaBook hardware qualification pending |
 | 2026-12-19 | FNDRIVE seat (owner's direct instruction) | preserve-IF (D4) + telemetry bundle patch | agent/fnstack/preserve-if-and-telemetry | released · emulator suite PASS; FNUPPERT telemetry-loss in the bundle patch found and fixed (see PR) |
 | 2026-12-17 | Codex | timeout and safety audit | agent/codex/timeout-audit | released |
 | 2026-12-16 | Codex | 0.1 RC6 reuse audit | agent/codex/phase0 | released · 35b1589 |
@@ -416,3 +426,83 @@ unchanged-green on both.
 
 Builds (unconfigured): FNSTACK.COM 20,093 B sha256 14c8bc50...,
 FNUPPER.COM 20,777 B sha256 160a96d7....
+
+## 2026-12-22 - FNSTACK v2.0 default FreeDOS network stack (offline-tested; hardware unverified)
+
+Base commit: `73216a341dc53bb96f27694aee226f16ec69665e` (`main` after merging
+programme PRs: `fnstack` #1–#2 -> `73216a3`, `fnipx` #1–#4 -> `c264f25`,
+`fndrive` #1 -> `0e40c5c`).
+
+Branch: `feat/fnstack-v2-default-stack`.
+
+### Scope implemented
+
+- Specs & contracts updated to v2.0: `SPEC.md`, `docs/api-contract.md`
+  (`D700` keeps `DX=0100h` v1 compatibility; `D701` returns `BX=03FFh`).
+- Single-segment resident core (`.init` discarded on TSR exit, `link.ld`
+  enforces `ASSERT(top <= 0xA000)`): 8-entry ARP cache with subnet/gateway
+  routing, 540-tick lazy expiry, traffic-based refresh (`0.4b`), and live
+  config (`D705`/`D706` with gratuitous ARP); ICMP Echo Reply responder and
+  ping client (`D730`/`D731`, 2-entry queue, payload <= 64 B); 4-socket UDP
+  with broadcast/multicast, DHCP `0.0.0.0` source, ephemeral ports, and
+  per-socket cap 2; 4-stream pipelined TCP (`D720`–`D723` client + `D724`/`D725`
+  passive server LISTEN/ACCEPT, `D726` RST abort, `D727` info, MSS=1460, tiered
+  circular RX/TX rings, 3-dup-ACK fast retransmit, due-RTO priority); `D707`
+  stats counters; `/D` DHCP-ready startup flag.
+- Preserved v1 invariants: `0.4d` `outer_sti` boundary latch (`mux` +
+  `INT 28h`), 2-slot raw RX ring with `retire_hole`, 3x RC8 `CANT_SEND`
+  pure-ACK retry, tiny-window suppression + `+3/+9/+18` tick re-advertisement,
+  `0x1800B0` midnight-safe BIOS tick deltas, and `FNUPPER`'s 191-paragraph
+  (`3,056 B`) conventional I/O trampoline.
+- Companion zero-resident-cost transient `.COM` tools and C SDK: `FNDHCP.COM`,
+  `FNPING.COM`, `FNDNS.COM`, `FNFTP.COM`, and `include/fnstack.h` (DJGPP +
+  Open Watcom; `fnstack_call` parameter renamed from `ax` to `fn` to avoid
+  Watcom inline-asm collision).
+
+### Built artifacts (offline-built with `rustc +nightly-2026-11-20`)
+
+| Binary | File size | Resident `top` (incl. PSP + stack) | SHA-256 |
+| --- | ---: | --- | --- |
+| `FNSTACK.COM` | 39,703 B | `0x9e60` (40,544 B, 2,534 paras, 416 B spare) | `c273cc70e70764a715c1e387d8d44101d0e45b4402d8d555976f0843b667752d` |
+| `FNSTACKT.COM` | 39,783 B | `0x9eb0` (40,624 B, 2,539 paras, 336 B spare) | `6026cf1d2b57f94069a8da723af471aa54bfb0fddcdd851db8a0a9ee16190869` |
+| `FNUPPER.COM` | 40,398 B | `0x9e90` (40,592 B UMB + 3,056 B conv = 43,648 B, 368 B spare) | `f7572c85fea38efa1b6788e4b23145bdfc00a6c3b7bf99081e56b546884921ff` |
+| `FNUPPERT.COM` | 40,478 B | `0x9ee0` (40,672 B UMB + 3,056 B conv = 43,728 B, 288 B spare) | `c1bff2d4619f72a700691290a6a1d22bd5d17149d195156c4869cf412382b29b` |
+| `FNPROBE.COM` | 1,113 B | transient (unchanged from v1) | `6d40b45c626258c871808b024ec670ab58ee55db8b709f8cecad50ec0341bdc1` |
+| `FNTIME.COM` | 2,140 B | transient (unchanged from v1) | `dacab7ee2764dfed1ad8d71aee26ead47607c47dd663407149471aa2ec61264d` |
+| `FNDHCP.COM` | 5,374 B | transient (0 B resident) | `9a2b010aa457defbb838f7758bac052287184b5f863fa4cdc284f00b8273cc2c` |
+| `FNPING.COM` | 2,458 B | transient (0 B resident) | `76ddd3e08433aa2a86feaa41d8f88fa591ea22a2f276211e511c13f1d8e768cd` |
+| `FNDNS.COM` | 3,650 B | transient (0 B resident) | `d902be869158fc386ea9aed8d9ee2977ec25c45e398bc476ddf1579a3f08b36c` |
+| `FNFTP.COM` | 6,002 B | transient (0 B resident) | `72e2ab81c9bb3a8c15ddda732e867066b89c92499d1785f74402be9cf901c551` |
+
+### Offline verification (`offline-tested`)
+
+- `cargo test --lib`: **8/8 passed** (pre-PR, same Rust sources).
+- `python3 tests/test_v2.py`: **8/8 passed** (real `.COM` binaries in Unicorn
+  2.1.4: DHCP + GARP + `MTCP.CFG`, ICMP ping + auto-reply, DNS routed query +
+  pointer compression, 4-socket UDP + bcast/mcast, passive TCP server
+  LISTEN/ACCEPT/INFO/ABORT, FTP GET + 4 concurrent TCP streams, `FNUPPER`
+  pipelined 8,760 B + 3-dup-ACK fast retransmit, `configure.py` patching).
+- `python3 -u tests/emulate.py` (low) and `python3 -u tests/emulate.py --upper`:
+  **both exited 0** (all 13 PASS lines including window suppression /
+  `+3/+9/+18` re-advertisement / receive-progress cancel, ARP traffic refresh /
+  foreign-source rejection / timer-pass learning, and D4 `outer_sti` boundary
+  latch for both IF=1 and IF=0 callers).
+- Quick Unicorn modes (7/7 passed on unchanged `FNUPPER.COM`): `--upper --launch
+  --freecom --redirect`, `--upper --timing`, `--upper --probe ok`,
+  `--upper --fallback`, `--upper --small`, `--upper --no-low`,
+  `--upper --release-error`.
+- `python3 tests/fixture.py` (PASS) and `python3 tests/guest/test_pair.py`
+  (5/5 OK).
+- `gcc -x c -fsyntax-only -Wall -Wextra -Iinclude` with `_Static_assert` on
+  `include/fnstack.h` (`sizeof(fnstack_req_t)==24`, `fnstack_config_t==36`,
+  `fnstack_stats_t==32`): exit 0.
+
+### Physical hardware qualification (`unverified`)
+
+- **No DynaBook contact occurred.** Zero files were staged, no boot profiles or
+  interlocks were touched, and no hardware workflows were dispatched.
+- Next step (requires owner go-ahead via coordinator): qualify `FNUPPER.COM` v2
+  + `FNIPX` + `FNDRIVE` on Option 6 (`MEM /C`, `S6CHECK /M`, live Wi-Fi DHCP via
+  `FNDHCP.COM`, `FNPING.COM`, `FNDNS.COM`, `FNFTP.COM`, IPX netplay, and future
+  AGENTD-over-`D724`/`D725` port).
+
