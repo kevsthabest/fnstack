@@ -11,6 +11,6 @@ SECTIONS {
  top = resident_end + 1536;
  paras = top / 16;
  init_paras = (init_end + 256) / 16;
- ASSERT(top <= 0xA000, "resident target exceeded")
+ ASSERT(top <= 0xF000, "resident target exceeded")
  /DISCARD/ : { *(.eh_frame*) *(.comment*) *(.note*) }
 }

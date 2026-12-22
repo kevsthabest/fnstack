@@ -40,6 +40,7 @@ before starting it; leave the result here when you stop.
 
 | Date | Who | Step claimed | Branch | State |
 |---|---|---|---|---|
+| 2026-12-22 | FNSTACK seat (owner's decision) | SPEC amendment: temporary resident ceiling 0xA000 -> 0xF000 | agent/fnstack/temp-ceiling-f000 | released · see amendment entry below |
 | 2026-12-22 | FNSTACK seat (owner's go) | TCP retransmit fixes F1+F2 with regression tests; FNAGENTD segment-aligned buffer + accumulated PUT writes | agent/fnstack/tcp-rtx-fixes | released · offline-verified (see entry below); hardware re-run pending |
 | 2026-12-22 | Neon | FNSTACK v2.0 default FreeDOS stack | feat/fnstack-v2-default-stack | released · offline-tested; DynaBook hardware qualification pending |
 | 2026-12-19 | FNDRIVE seat (owner's direct instruction) | preserve-IF (D4) + telemetry bundle patch | agent/fnstack/preserve-if-and-telemetry | released · emulator suite PASS; FNUPPERT telemetry-loss in the bundle patch found and fixed (see PR) |
@@ -871,3 +872,25 @@ hardware-verified. GET remains well short of the review's
 100 KB/s milestone; the remaining gap is the architectural
 set (window, RX ring, per-packet costs) and is what the
 diagnostics + matched-THROTTLE step is for.
+
+### SPEC amendment — temporary resident ceiling 0xF000 (2026-12-22)
+
+Owner's decision: raise the resident ceiling temporarily
+while the throughput work is in flight; optimize back down
+later if the room turns out not to be needed, and revisit
+immediately if the raise causes a problem (a profile install
+wall is the named trigger).
+
+- link.ld ASSERT: top <= 0xA000 -> 0xF000 (60 KiB).
+- SPEC.md §5 records the amendment and its temporary status;
+  the v2.0 summary bullet and docs/api-contract.md updated to
+  match.
+- Basis: the Option 6 MEM picture measured 2026-12-22 —
+  largest free upper block ~64 KiB before FNUPPER loads;
+  FNUPPER resident 40,752 B of it. The 60 KiB ceiling keeps
+  ~4 KiB of slack inside that measured block.
+- The raise changes no code: a rebuild produces bit-identical
+  COMs (the ASSERT only rejects oversize images). Nothing to
+  restage. The headroom it opens (~20 KiB) is earmarked for
+  the window/RX-ring work, gated on the diagnostics step in
+  the triage order.

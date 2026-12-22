@@ -93,7 +93,7 @@ datagrams**, matching v1 overflow semantics while isolating the 4 sockets.
 The registered owner repeats `D720` with the same peer IP and port after
 `FF06h` until `CX` returns a handle on success. Up to 4 concurrent streams
 exist across client and accepted server connections; each stream uses a tiered
-circular buffer pool (`RX`/`TX` bytes sized so the TSR stays within `top <= 0xA000`,
+circular buffer pool (`RX`/`TX` bytes sized so the TSR stays within `top <= 0xF000`,
 40 KiB, including PSP and private stacks — see `link.ld` and build output).
 
 `D721` accepts up to `min(len, tx_free, peer_win - flight)` bytes even while
