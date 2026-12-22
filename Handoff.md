@@ -598,3 +598,20 @@ Branch: `feat/fnagentd`.
 - **Physical hardware qualification (`unverified`):** `FNAGENTD.COM` has not been
   staged or run on the DynaBook. No hardware contact or boot-file edits
   occurred.
+
+### FNAGENTD hardware qualification — core verbs PASS (2026-12-22)
+
+PR #5 merged to main at 87c55bd (main CI 51175165408 green);
+FNAGENTD.COM from that run's artifact (17596927778) verified
+71109e3c… and staged to C:\FNAG\ on the DynaBook with
+byte-exact copies of the incumbent's AGENTD.CFG/USERS.TXT.
+Run on Option 6 over FNUPPER (DHCP 192.168.2.213), driven from
+LAZYDOG by the real dynabook-agentd client: HELLO reports
+0.5-fnstack / C:\FNAG; PUT of 65,536 B patterned data stored,
+on-machine HASH matches local SHA-256 (d194663ddf06f848…),
+GET byte-identical; EXEC "ECHO FNAGENTD-EXEC-OK" ran as job 1
+exit 0 with JOB0001.OUT holding the exact output; DEL ok.
+AGENTD over FNSTACK v2.0 D724/D725 is hardware-proven for the
+core ferry verbs with zero mTCP involvement. Not yet covered
+on hardware: REBOOT/STICKY cycle, lockout under live fire,
+multi-hundred-KB transfers.
