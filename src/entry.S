@@ -186,9 +186,8 @@ selected:
  movw %si,retire
  movzwl sizes(%si),%ecx
  movl $rx,%edi
- testw %si,%si
- jz slot
- addl $1514,%edi
+ movzwl rx_off(%si),%edx
+ addl %edx,%edi
 slot:
  # Timer work is RX-only for TCP; ARP and UDP are serviced across both slots (0.4b).
  cmpb $4,%al
@@ -204,14 +203,14 @@ slot:
  cmpb $0,tick_tcp_skip_asm
  je process
 look_ahead:
- xorw $2,%si
+ addw $2,%si
+ andw $14,%si
  movzwl sizes(%si),%ecx
  cmpw $34,%cx
  jb return
  movl $rx,%edi
- testw %si,%si
- jz inspect_next
- addl $1514,%edi
+ movzwl rx_off(%si),%edx
+ addl %edx,%edi
 inspect_next:
  cmpw $0x0608,12(%di)
  je process_alt
@@ -241,10 +240,20 @@ process:
  movw $0,sizes(%si)
  cmpw head,%si
  je retire_head
+ # Alt-slot retire: hand the freed slot to the producer only when its
+ # next target is the skipped head frame itself (tail == head). With
+ # eight slots, rewinding tail to a freed slot behind the fill
+ # frontier would strand free slots further along and break the
+ # ring's fill order; the conditional preserves the two-slot
+ # behaviour exactly where it mattered.
+ movw tail,%dx
+ cmpw head,%dx
+ jne retired
  movw %si,tail
  jmp retired
 retire_head:
- xorw $2,head
+ addw $2,head
+ andw $14,head
 retired:
  cmpb $0,allow_sti
  je skip_sti_retired
@@ -387,7 +396,7 @@ restore_call:
  jne back_tick
  iretw
 
-# Single producer reserves a slot in the 2-slot RX ring. Completion publishes length last.
+# Single producer reserves a slot in the 8-slot RX ring. Completion publishes length last.
 receiver:
  pushfw
  cli
@@ -428,10 +437,8 @@ known:
  ja refuse
  movw %dx,owner
  movw %cx,reserved
- movw $rx,%di
- testw %bx,%bx
- jz offer
- addw $1514,%di
+ movw rx_off(%bx),%di
+ addw $rx,%di
 offer:
  movw %di,target
 .ifdef UPPER
@@ -487,7 +494,9 @@ complete:
  popw %es
 .endif
  movw %cx,sizes(%bx)
- xorw $2,tail
+ addw $2,%bx
+ andw $14,%bx
+ movw %bx,tail
 discard:
  movw $0,reserved
 invalid:
@@ -542,7 +551,7 @@ target: .word 0
 head: .word 0
 retire: .word 0
 tail: .word 0
-sizes: .long 0
+sizes: .space 16
 result: .word 0
 .balign 4
 last_now: .long 0
@@ -558,7 +567,8 @@ to_dst: .long 0
 api_box: .space 92
 .space 256
 irqtop:
-rx: .space 3028
+rx_off: .word 0,1514,3028,4542,6056,7570,9084,10598
+rx: .space 12112
 tx: .space 1514
 
 # One-shot initialization section discarded on TSR exit (INT 21h AH=31h DX=paras).

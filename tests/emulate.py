@@ -487,12 +487,20 @@ data=b'a'*1472
 udp=frame(17,pack('!HHHH',1234,8024,len(data)+8,0)+data)
 inject(udp[:-1]+b'b')
 inject(udp)
+# Ring depth is 8 since the 2026-12-22 throughput amendment: six
+# more corrupt copies fill it, and the ninth arrival is refused.
+for _ in range(6): inject(udp[:-1]+b'b')
 inject(udp,True)
 before=len(out)
 poll()
 assert len(out)==before
 poll()
 assert out[-1][42:]==data
+# Drain the six queued corrupt copies (each is dropped silently at
+# process time) so later scenarios start from an empty ring.
+for _ in range(6):
+    poll()
+    assert len(out)==before+1
 inject(tcp(901,seq+9,24,HEALTH[:2]))
 fail=12
 poll()
