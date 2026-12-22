@@ -13,8 +13,13 @@ b=P("FNSTACK.COM").read_bytes()
 print(len(b),hashlib.sha256(b).hexdigest())
 subprocess.run([tools/"llvm-objcopy","-O","binary","target/dos/release/fnprobe","FNPROBE.COM"],check=True)
 subprocess.run([tools/"llvm-objcopy","-O","binary","target/dos/release/fntime","FNTIME.COM"],check=True)
-subprocess.run(["cargo",tc,"build","--release","--features","upper","--bin","fnstack","-Zbuild-std=core","-Zbuild-std-features=compiler-builtins-mem","-Zjson-target-spec","--target","dos.json"],env=env,check=True)
+env_upper=dict(env,RUSTFLAGS=env["RUSTFLAGS"]+" -C link-arg=--defsym=UPPER=1")
+subprocess.run(["cargo",tc,"build","--release","--features","upper","--bin","fnstack","-Zbuild-std=core","-Zbuild-std-features=compiler-builtins-mem","-Zjson-target-spec","--target","dos.json"],env=env_upper,check=True)
 subprocess.run([tools/"llvm-objcopy","-O","binary",elf,"FNUPPER.COM"],check=True)
 upper=P("FNUPPER.COM").read_bytes()
 assert b"FNUPPER" in upper and b"FNUPPER" not in b
 print("FNUPPER",len(upper),hashlib.sha256(upper).hexdigest())
+
+nm=subprocess.check_output([tools/"llvm-nm",elf],text=True)
+umb=int(next(line.split()[0] for line in nm.splitlines() if line.endswith(" paras")),16)*16
+print("FNUPPER resident bytes: UMB",umb,"conventional",191*16,"total",umb+191*16)

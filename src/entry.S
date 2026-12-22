@@ -371,6 +371,27 @@ mux:
  jne chain
  testb %al,%al
  jz query
+ # Latch the external caller's IF into outer_sti (0.4d). A call is
+ # external only when no pass is in progress and the interrupted CS
+ # is not ours: nested internal calls (wait attempts, pumps, the
+ # idle service) arrive with a frame whose IF the delivering INT
+ # already cleared, so their frames must never be consulted.
+ cmpb $0,%cs:busy
+ jne mux_latched
+ pushw %bp
+ movw %sp,%bp
+ pushw %bx
+ movw %cs,%bx
+ cmpw %bx,4(%bp)
+ je mux_nested
+ movb $1,%cs:outer_sti
+ testw $0x0200,6(%bp)
+ jnz mux_nested
+ movb $0,%cs:outer_sti
+mux_nested:
+ popw %bx
+ popw %bp
+mux_latched:
  cmpb $4,%al
  jbe api
  cmpb $0x10,%al
@@ -424,10 +445,36 @@ switch:
  popw %fs
  pushw %cs
  popw %ds
+ # Preserve the external caller's IF on foreground passes: DPMI
+ # INT 31h/0300h callers (e.g. DOOM NetISR) enter with IF=0 and must
+ # not be unmasked mid-reflection. The decision reads outer_sti,
+ # latched at the external boundary (mux, or the INT 28h idle
+ # entry): the frame at ss0:sp0 during a long wait belongs to a
+ # nested internal call, whose IF the delivering INT cleared, so
+ # the previous current-frame check masked every wait and starved
+ # the packet driver's receive interrupt (0.4d). Tick passes
+ # (ticking != 0) keep normal STI behavior.
+ movb $1,allow_sti
+ cmpb $0,ticking
+ jne allow_sti_set
+ cmpb $0,outer_sti
+ jne allow_sti_set
+ movb $0,allow_sti
+allow_sti_set:
  pushw %cs
  popw %es
  cld
+.ifdef TELEMETRY
+ pushw %es
+ movw $0xa000,%bx
+ movw %bx,%es
+ movb $14,%es:0
+ popw %es
+.endif
+ cmpb $0,allow_sti
+ je skip_sti_entry
  sti
+skip_sti_entry:
  subw $8,%sp
  cmpb $0x12,%al
  jne not_send
@@ -469,13 +516,20 @@ selected:
  jz slot
  addl $1514,%edi
 slot:
- # Timer work is RX-only. Leave TCP and ARP for foreground or idle.
+ # Timer work is RX-only. Leave TCP for foreground or idle, but ARP
+ # is serviced on every pass: learning is a timestamp and a 6-byte
+ # copy, and a game loop may offer no foreground pass before the
+ # entry expires (0.4b).
  cmpb $4,%al
  jne process
  cmpw $34,%cx
  jb process
  cmpw $8,12(%di)
- jne look_ahead
+ je ip_frame
+ cmpw $1544,12(%di)
+ je process
+ jmp look_ahead
+ip_frame:
  cmpb $17,23(%di)
  je process
  cmpw $0,stream_owner
@@ -524,7 +578,10 @@ process:
 retire_head:
  xorw $2,head
 retired:
+ cmpb $0,allow_sti
+ je skip_sti_retired
  sti
+skip_sti_retired:
 send:
  testw %ax,%ax
  jz return
@@ -545,7 +602,25 @@ resend:
  movw io_seg,%ds
  movw $1536,%si
 .endif
+.ifdef TELEMETRY
+ pushw %es
+ pushw %bx
+ movw $0xa000,%bx
+ movw %bx,%es
+ movb $12,%es:2
+ popw %bx
+ popw %es
+.endif
  int $0x60
+.ifdef TELEMETRY
+ pushw %es
+ pushw %bx
+ movw $0xa000,%bx
+ movw %bx,%es
+ movb $0,%es:2
+ popw %bx
+ popw %es
+.endif
  popw %es
  popw %ds
  cld
@@ -578,10 +653,23 @@ failed:
 return:
  cmpb $0,sending
  jne finish_call
+ cmpb $0,allow_sti
+ je skip_sti_notify
+ sti
+skip_sti_notify:
  callw notify
 finish_call:
+.ifdef TELEMETRY
+ pushw %es
+ pushw %bx
+ movw $0xa000,%bx
+ movw %bx,%es
+ movb $0,%es:0
+ popw %bx
+ popw %es
+.endif
  cli
- movb $0,retry
+ movb $0,%cs:retry
  addw $8,%sp
  popw %gs
  popw %fs
@@ -617,6 +705,15 @@ receiver:
  pushw %ds
  pushw %cs
  popw %ds
+.ifdef TELEMETRY
+ pushw %es
+ pushw %ax
+ movw $0xa000,%ax
+ movw %ax,%es
+ movb $10,%es:4
+ popw %ax
+ popw %es
+.endif
  movw %bx,%dx
  movw tail,%bx
  testw %ax,%ax
@@ -701,6 +798,15 @@ discard:
 invalid:
  popw %ds
 restore:
+.ifdef TELEMETRY
+ pushw %es
+ pushw %ax
+ movw $0xa000,%ax
+ movw %ax,%es
+ movb $0,%es:4
+ popw %ax
+ popw %es
+.endif
  popal
  lssl %cs:irqsp,%esp
  popfw
@@ -725,6 +831,8 @@ handles: .long 0
 mac: .space 6
 busy: .byte 0
 retry: .byte 0
+allow_sti: .byte 0
+outer_sti: .byte 1
 sent_size: .word 0
 sp0: .long 0
 ss0: .word 0

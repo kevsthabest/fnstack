@@ -169,16 +169,33 @@ duplicate:
 
 # DOS idle is a deferred opportunity. Never call the consumer at packet IRQ time.
 idle:
+ pushfw
  cmpw $0,%cs:subscriber
  jne work_idle
  cmpw $0,%cs:stream_owner
  je idle_chain
 work_idle:
+ # Latch outer_sti from the INT 28h caller's frame before issuing
+ # the service call (0.4d): the D7F2 below leaves from our own
+ # segment, so mux treats it as nested and keeps the old latch —
+ # the genuine external context is this idle frame. Frame at %bp:
+ # +0 saved %bp, +2 the pushfw word, +4 IP, +6 CS, +8 FLAGS.
+ pushw %bp
+ movw %sp,%bp
+ cmpb $0,%cs:busy
+ jne idle_latched
+ movb $1,%cs:outer_sti
+ testw $0x0200,8(%bp)
+ jnz idle_latched
+ movb $0,%cs:outer_sti
+idle_latched:
+ popw %bp
  pushw %ax
  movw $0xd7f2,%ax
  int $0x2f
  popw %ax
 idle_chain:
+ popfw
  ljmpw *%cs:oldidle
 notify:
  cmpw $0,queued

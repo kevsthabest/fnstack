@@ -169,4 +169,4 @@ room: .word 0
 flight: .word 0
 available: .word 0
 payload: .space 256
-inbox: .space 256
+inbox: .space 576

@@ -26,6 +26,8 @@ before starting it; leave the result here when you stop.
 
 | Date | Who | Step claimed | Branch | State |
 |---|---|---|---|---|
+| 2026-12-19 | FNDRIVE seat (owner's direct instruction) | preserve-IF (D4) + telemetry bundle patch | agent/fnstack/preserve-if-and-telemetry | released · emulator suite PASS; FNUPPERT telemetry-loss in the bundle patch found and fixed (see PR) |
+| 2026-12-17 | Codex | timeout and safety audit | agent/codex/timeout-audit | released |
 | 2026-12-16 | Codex | 0.1 RC6 reuse audit | agent/codex/phase0 | released · 35b1589 |
 | 2026-12-16 | Codex | 0.2 ABI contract | agent/codex/phase0 | released · 35b1589 |
 | 2026-12-16 | Codex | 0.3a resident fixture and emulator tests | agent/codex/phase0 | released · 35b1589 |
@@ -53,6 +55,8 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Codex | 0.3u LOADHIGH diagnosis | agent/codex/phase0 | released |
 | 2026-12-16 | Luna | 0.3v FNUPPER hardware PASS | agent/fnstack/qemu-guest-run | released · 8ca0ef0 |
 | 2026-12-16 | Codex | 0.5c LOADHIGH qualification review | agent/codex/phase0 | released |
+| 2026-12-17 | Luna (FNDRIVE seat) | Coordinated timeout-audit staging to DynaBook via AGENTD | agent/codex/timeout-audit | released |
+| 2026-12-19 | Luna | 0.4d D4 allow_sti fix: outer_sti boundary latch (owner's ruling via FNDRIVE seat) | agent/fnstack/preserve-if-and-telemetry | released |
 
 ## Phase 0 decision update · 0.5c · 2026-12-16
 
@@ -342,3 +346,73 @@ cases, 600-frame train, /T, placement and allocation failure, handle
 cleanup, environment failure and failed-release retention.
 Next: clean hardware LH trial with current lease, placement line, /T
 and S6CHECK /M. No hardware, driver or profile changes made.
+
+## 2026-12-17 - Codex - timeout and safety audit (bench only)
+
+The foreground wait now counts 262,144 consecutive stationary polls.
+A tick resets only the watchdog. The caller's absolute deadline still wins.
+This is a finite safeguard, not a calibrated time interval. Also normalized
+midnight deltas for ARP and TCP, preserved idle flags, restored IF before
+notify and made retry cleanup independent of the callback's DS.
+
+python build.py and python tests/emulate.py (plain and --upper) passed.
+The old b1681b5 binary failed the slow-clock deadline assertion with the
+old midnight fixture retained to reach it. Both new images passed the
+270,003-poll three-tick test, frozen clock, and no early retry at midnight.
+FNUPPER occupies 24,336 bytes UMB plus 3,056 conventional (27,392 total).
+The D700 query reports only the PSP block. No physical timing claim.
+
+- FNSTACK.COM 19285 B SHA256 6861f23fb58ad44cd134308dfb93ac3202500ede6ef84fab7539a557f5c22948
+- FNUPPER.COM 19973 B SHA256 0d8ebdfa85da24cba5fb1492f49028b4167d1de7bb19f731e1cc25a4796c3272
+
+## 2026-12-17 - Luna (FNDRIVE seat) - timeout-audit build staged for hardware qualification
+
+At the owner's direction (FNDRIVE chat), the timeout-audit builds of
+all three repos were staged to the DynaBook via AGENTD for a
+coordinated hardware qualification. Pins verified firsthand:
+fnstack b80dea3, fndrive cf66782, fnipx ce72868, all on
+agent/codex/timeout-audit.
+
+Staged to C:\FNTEST, read back and hash-verified on the machine:
+FNUPPER.COM 19,973 B SHA256 0d8ebdfa85da24cba5fb1492f49028b4167d1de7bb19f731e1cc25a4796c3272;
+FNSTACK.COM 19,285 B SHA256 6861f23fb58ad44cd134308dfb93ac3202500ede6ef84fab7539a557f5c22948.
+The previous upper build is preserved as C:\FNTEST\FNUBENCH.BAK
+(19,893 B); FNUBENCH.COM itself is untouched. CONFIG.SYS,
+AUTOEXEC.BAT and the boot profiles are unchanged.
+
+This is staging only. No hardware qualification is claimed; the
+test sequence (Stages A-C in the FNDRIVE repo Handoff) waits for
+the owner's explicit go.
+
+### 0.4d D4 allow_sti fix landed — preserve-if-and-telemetry
+
+Root cause (external audit, FNDRIVE-seat verified): D4's switch
+read the IF bit from the frame at ss0:sp0. During a foreground
+wait, that frame belongs to a nested internal INT 2Fh call (wait
+attempts, tcp pump, idle service), whose IF the delivering INT
+had already cleared — so allow_sti was 0 for the whole wait, the
+packet driver's receive interrupt stayed masked, and wait_check
+polled a frozen clock into its watchdog (the Arm A dead receive
+path; TX survived because the first send is synchronous).
+
+Fix, per the audited spec: a new byte outer_sti (init 1) is
+latched ONLY at the external boundary — in mux, when no pass is
+in progress and the interrupted CS is not the stack's own, from
+that frame's IF bit; and in udp.S work_idle from the INT 28h
+caller's frame (the D7F2 it issues is internal, so mux would
+keep the old latch). switch now derives allow_sti from
+outer_sti (ticking passes keep STI), clobbering no registers.
+DOOM's IF=0 DPMI NetISR entries still latch 0 and stay masked —
+D4's intent is preserved.
+
+Emulator: the INT 2Fh hook now clears live IF on entry like a
+real CPU (the pushed frame keeps the caller's IF), and a new
+regression samples EFLAGS at the packet-driver send hook —
+inside the pass, after its STI decision — during a timed TCP
+connect, for both outer polarities. Verified red on the pre-fix
+code (a wait-attempt retransmission went out masked despite an
+IF=1 caller) and green on the fix; the rest of the suite is
+unchanged-green on both.
+
+Builds (unconfigured): FNSTACK.COM 20,093 B sha256 14c8bc50...,
+FNUPPER.COM 20,777 B sha256 160a96d7....

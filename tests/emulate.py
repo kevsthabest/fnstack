@@ -21,11 +21,11 @@ def reg(name,value=None):
     if value is None:return u.reg_read(i)
     u.reg_write(i,value)
 def run(start,stop):
-    u.emu_start(start,stop,count=30000000)
+    u.emu_start(start,stop,count=200000000)
     assert reg('CS')*16+reg('IP')==stop,(hex(reg('IP')),hex(reg('SP')))
 def pointer(seg,off):return reg(seg)*16+reg(off)
 def intr(u,n,_):
-    global mux,receiver,size,fail,exit_code,mux_seg,strategy,allocated,callback_seg
+    global mux,receiver,size,fail,exit_code,mux_seg,strategy,allocated,callback_seg,if_probe_hits
     a=reg('AX')
     if n==0x21:
         if a in (0x5800,0x5801) or a>>8 in (0x48,0x49):
@@ -81,7 +81,7 @@ def intr(u,n,_):
         else:raise AssertionError(hex(a))
     elif n==0x2f and a==0xd700 and 'mux' not in globals():pass
     elif n==0x2f:
-        if clock_step and a in (0xd7f1,0xd7f2):
+        if clock_step and a in (0xd7f1,0xd7f2) and next(clock_gate, True):
             now=int.from_bytes(u.mem_read(0x46c,4),'little')
             u.mem_write(0x46c,pack('<I',(now+clock_step)%0x1800b0))
         frame=pack('<HHH',reg('IP'),reg('CS'),reg('FLAGS'))
@@ -89,6 +89,10 @@ def intr(u,n,_):
         u.mem_write(pointer('SS','SP'),frame)
         reg('CS',mux_seg)
         reg('IP',mux)
+        # A real CPU clears IF on interrupt entry; the pushed frame
+        # keeps the caller's IF. Without this, nested internal calls
+        # presented the live flag and the 0.4d bug passed blind.
+        reg('EFLAGS',reg('EFLAGS')&~0x200)
         if launching and a==0xd7f1 and (out or '--rc8' in sys.argv or '--doswifi' in sys.argv):
             u.emu_stop()
     elif n==0x60:
@@ -116,6 +120,9 @@ def intr(u,n,_):
                 return
             u.mem_write(pointer('ES','DI'),mac)
         elif a==0x400:
+            if if_probe is not None:
+                assert ((reg('EFLAGS')>>9)&1)==if_probe
+                if_probe_hits+=1
             assert conventional(reg('DS'),reg('SI'),reg('CX'))
             out.append(bytes(u.mem_read(pointer('DS','SI'),reg('CX'))))
             if fail:
@@ -131,7 +138,10 @@ remote=bytes([192,0,2,1])
 out=[]
 messages=[]
 launching=False
+clock_gate=iter(())
 clock_step=0
+if_probe=None
+if_probe_hits=0
 fail=False
 u.hook_add(UC_HOOK_INTR,intr)
 u.mem_write(0x8003,b'PKT DRVR')
@@ -164,11 +174,12 @@ if upper:
     print(messages[0].decode().strip())
 print('TSR paragraphs',size//16,'bytes',size)
 assert size<=24576
-def invoke(addr,ax,interrupt=False,segment=None):
+if upper: print("UMB",size,"conventional",191*16,"total",size+191*16)
+def invoke(addr,ax,interrupt=False,segment=None,flags=0x0202):
     reg('CS',segment if segment is not None else base>>4)
     reg('SS',0x5000)
     reg('AX',ax)
-    frame=pack('<HH',0x100,0x6000)+(b'\x02\x02' if interrupt else b'')
+    frame=pack('<HH',0x100,0x6000)+(pack('<H',flags) if interrupt else b'')
     reg('ESP',0xabcd0100-len(frame))
     u.mem_write(0x50100-len(frame),frame)
     saved=[reg(n) for n in ['EBX','ECX','EDX','ESI','DS']]
@@ -505,7 +516,10 @@ print('PASS presence, far returns, ARP retry, ring full, corrupt UDP, MTU echo, 
 # Verify bounded failure with a silent peer, including BIOS midnight rollover.
 u.mem_write(0x46c,pack('<I',0x1800af))
 assert poll(True)==0
-for tick in [0,40,120,280,600]:
+before_midnight=len(out)
+u.mem_write(0x46c,pack('<I',0))
+assert poll()==0 and len(out)==before_midnight
+for tick in [18,56,132,284,588]:
     u.mem_write(0x46c,pack('<I',tick))
     assert poll()==0
 u.mem_write(0x46c,pack('<I',1300))
@@ -695,6 +709,9 @@ timeout(32768)
 assert api(0x13,1,ud)==0xff03
 timeout(3)
 clock_step=1
+# Total polls exceed even the frozen-clock limit, but time advances
+# every 90,001 calls. The third tick must still be the expiry point.
+clock_gate=iter(([False]*90000+[True])*3)
 u.mem_write(0x46c,pack('<I',0x1800af))
 assert api(0x13,1,ud)==0xff07
 check_timeout(3)
@@ -757,8 +774,121 @@ for t,msg in enumerate([b'aaa',b'bbb'],5001):
     inject(frame(17,pack('!HHHH',1234,213,11,0)+msg))
     u.mem_write(0x46c,pack('<I',t))
     game_tick()
-    assert u.mem_read(0x63300,3)==msg and len(out)==before
-invoke(idle,0x1234,True)
+    # The first tick may spend its one frame pass on the queued ARP
+    # request (0.4b); the datagram follows on the next distinct tick.
+    u.mem_write(0x46c,pack('<I',t+100))
+    game_tick()
+    assert u.mem_read(0x63300,3)==msg
+# Since 0.4b the queued ARP request is answered on the first tick pass
+# (ARP is serviced on every pass now), not held for a foreground call.
 assert len(out)==before+1 and out[-1][20:22]==bytes([0,2])
+invoke(idle,0x1234,True)
+assert len(out)==before+1
 assert api(0x11,1,ud)==0 and api(3,1)==0
 print('PASS BIOS tick scheduling, same-tick suppression, chained return and RX-only delivery')
+# Window re-advertisement: a header-sized read must not advertise a tiny
+# window, and a lost window-reopening ACK is re-sent at +3/+9/+18 ticks
+# until receive progress cancels the schedule. The lost update is
+# simulated by peer silence after the reopening ACK is emitted.
+assert api(2,0,2)==0
+conn,seq=connect_stream()
+data=(bytes(range(256))*3)[:576]
+inject(segment(0xffffffff,seq,24,data[:512]))
+inject(segment(0xffffffff+512,seq,24,data[512:]))
+poll()
+poll()
+assert out[-1][48:50]==bytes(2)
+stream_request(16)
+assert api(0x22,2,conn)==0 and u.mem_read(0x63300,16)==data[:16]
+assert out[-1][48:50]==bytes(2)
+stream_request(560)
+assert api(0x22,2,conn)==0 and u.mem_read(0x63300,560)==data[16:]
+assert out[-1][48:50]==pack('!H',576)
+t0=int.from_bytes(u.mem_read(0x46c,4),'little')
+seen=len(out)
+for due,count in ((3,1),(9,2),(18,3)):
+    u.mem_write(0x46c,pack('<I',t0+due))
+    poll()
+    assert len(out)==seen+count and out[-1][48:50]==pack('!H',576)
+u.mem_write(0x46c,pack('<I',t0+40))
+poll()
+assert len(out)==seen+3
+inject(segment(575,seq,24,b'12345678'))
+poll()
+assert out[-1][48:50]==pack('!H',568)
+seen=len(out)
+u.mem_write(0x46c,pack('<I',t0+80))
+poll()
+assert len(out)==seen
+stream_request(8)
+assert api(0x22,2,conn)==0 and u.mem_read(0x63300,8)==b'12345678'
+assert api(0x23,2,conn)==0xff06 and out[-1][47]==17
+inject(segment(583,seq+1,17))
+assert api(0x23,2,conn)==0
+assert api(3,2)==0
+print('PASS window suppression, bounded re-advertisement, receive-progress cancel')
+
+# ARP starvation (0.4b): validated traffic from the peer refreshes the
+# neighbor entry, foreign-source traffic does not, and an ARP reply is
+# learned on a timer pass with no foreground service at all.
+assert api(2,0,1)==0
+# A registered callback is what arms the BIOS-tick dispatch at all;
+# a bare RETF stub is enough, the sends below are what is measured.
+u.mem_write(0x64100,b'\xcb')
+request(callback=0x64000100)
+assert api(0x10,1)==0
+uh=reg('CX')
+def send2(payload):
+    request(len(payload))
+    u.mem_write(0x63106,pack('<H',9876)+remote)
+    u.mem_write(0x63300,payload)
+    return api(0x12,1,uh)
+arp_reply=mac+peer+bytes.fromhex('08060001080006040002')+peer+remote+mac+ip
+u.mem_write(0x46c,pack('<I',10000))
+inject(arp_reply)
+poll()
+assert send2(b'warm')==0
+u.mem_write(0x46c,pack('<I',10600))
+deliver(b'heartbeat')
+assert send2(b'refreshed')==0
+u.mem_write(0x46c,pack('<I',11200))
+foreign=bytes.fromhex('020000000099')+frame(17,pack('!HHHH',1234,213,11,0)+b'notpeer')[6:]
+inject(foreign)
+poll()
+assert send2(b'foreign')==0xff06
+inject(arp_reply)
+game_tick()
+assert send2(b'ticklearned')==0
+assert api(0x11,1,uh)==0 and api(3,1)==0
+print('PASS ARP traffic refresh, foreign-source rejection, timer-pass ARP learning')
+
+
+# D4 boundary latch (0.4d): during a timed TCP connect, frames the
+# stack transmits from inside wait attempts (the SYN retransmits)
+# must be sent under the OUTER caller's IF — unmasked when the
+# external caller entered with IF=1, masked when it entered with
+# IF=0 (DOOM's DPMI NetISR). The probe samples EFLAGS at the
+# packet-driver send hook, inside the pass. A build that reads the
+# nested attempt frame's IF (always clear — the delivering INT
+# cleared it) sends the retransmits masked and fails the IF=1 arm.
+# The INT 2Fh hook now also clears live IF on entry, like a CPU.
+assert api(2,0,2)==0
+clock_step=1
+stream_request(wait=100)
+u.mem_write(0x46c,pack('<I',800))
+if_probe=1
+if_probe_hits=0
+assert api(0x20,2)==0xff07
+assert if_probe_hits>0
+if_probe=None
+stream_request(wait=100)
+u.mem_write(0x46c,pack('<I',800))
+if_probe=0
+if_probe_hits=0
+reg('BX',2)
+assert invoke(mux,0xd720,True,flags=0x0002)==0xff07
+assert if_probe_hits>0
+if_probe=None
+clock_step=0
+assert api(3,2)==0
+print('PASS D4 boundary latch: wait-attempt transmissions keep the outer caller IF')
