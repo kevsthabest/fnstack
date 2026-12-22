@@ -83,6 +83,7 @@ Full wire/register specification: [`docs/api-contract.md`](docs/api-contract.md)
 | `FNDNS.COM` | RFC 1035 DNS A-record resolver (pointer compression supported) via UDP/53 and `dns1`/`dns2` from `D705` |
 | `FNFTP.COM` | FTP client (USER/PASS/PWD/CWD/LIST/RETR/STOR/QUIT over dual TCP control + PASV data streams) |
 | `FNAGENTD.COM` | Foreground remote test daemon speaking the `AGENTD` protocol over `D724`/`D725` with zero mTCP dependency |
+| `FNSTATS.COM` | Diagnostics readout: prints the resident `D707` counters (frames, ring drops, UDP drops, TCP retransmits, ARP hits/misses) |
 | `FNPROBE.COM` | Existing RC8 health probe (unchanged) |
 | `FNTIME.COM` | Existing callback-timing probe (unchanged) |
 | `include/fnstack.h` | C header wrapping `INT 2Fh AH=D7h` for DJGPP/Watcom/C clients |
