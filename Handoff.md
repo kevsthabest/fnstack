@@ -629,3 +629,14 @@ PUT 41.2–46.6 KB/s, GET 28.0–33.3 KB/s, no degradation across
 rounds. Phase 4: 3 EXECs (jobs 2–4) all DONE exit=0 with exact
 OUT. Total ~6.4 MiB moved, TEST DONE fails=0. GET (stack TX)
 is the slower direction at ~31 KB/s vs PUT ~44 KB/s.
+
+### FNAGENTD large-file legs — PASS (2026-12-22)
+
+Same C:\FNAG setup (log: fnagentd-src\fnag-big.log).
+4 MiB: PUT 89.1 s at 46.0 KB/s, GET 138.8 s at 29.5 KB/s.
+8 MiB: PUT 183.5 s at 44.6 KB/s, GET 270.1 s at 30.3 KB/s.
+Both legs hash-verified on-machine and byte-exact on GET;
+BIG TEST DONE fails=0. Rates are flat against the small-file
+runs (PUT ~44–46, GET ~30 KB/s) — no degradation at scale and
+no stall across a 4.5-minute continuous GET. Session total
+across the day's FNAGENTD runs: ~18.7 MiB, zero errors.
