@@ -837,3 +837,37 @@ C:\FNAG\FNAGENTD.COM. The run to collect: MEM picture vs the
 of the fixes), FN2_PASS stages, then the FNAGENTD speed suite
 against the 2026-12-22 before numbers (PUT ~41–47 KB/s,
 GET ~28–33 KB/s).
+
+### Fixed FN2 + FNAGENTD hardware re-run — PASS (2026-12-22)
+
+The owner rebooted, ran RUNFN2.BAT, and launched the new
+FNAGENTD; the suite ran from LAZYDOG with the same harness as
+the 17:43 baseline run (fnag_test.py, logs fnag-test2.log).
+
+FN2 stages: FN2_PASS again (LH install, presence, DHCP
+192.168.2.213, ping 4/4, DNS example.com via 1.1.1.1).
+
+Memory: FNUPPER resident 43,824 B total (was 43,648; +176 B
+for the fixes), 40,752 B upper (was 40,608), conventional
+unchanged at 3,072 B, free conventional unchanged at
+610 KiB. UMB design headroom is now 208 B of the 40,960 B
+ceiling — future resident growth has effectively no room;
+plan accordingly.
+
+Speed, same suite, fails=0, all hash/byte-exact:
+- Sessions 10/10: 11.7 s (was 11.8 s).
+- PUT (DOS receives): unchanged, 39.3–46.7 KB/s across the
+  ladder and endurance rounds (was 41.2–46.6).
+- GET (DOS sends — the direction F1 taxed): endurance rounds
+  30.9 / 38.1 / 38.8 / 45.4 / 45.9 KB/s, mean ~39.8 vs
+  ~30.2 KB/s before (+~32%); 1 MiB GET 34.8 (was 31.2);
+  256 KiB GET 34.8 (was 33.0). Round variance remains wide
+  (RF conditions), but the floor and the best rounds both
+  rose, consistent with removing the spurious retransmits
+  and the 588 B stub segments.
+
+Verdict: the F1/F2 fixes and the FNAGENTD buffer change are
+hardware-verified. GET remains well short of the review's
+100 KB/s milestone; the remaining gap is the architectural
+set (window, RX ring, per-packet costs) and is what the
+diagnostics + matched-THROTTLE step is for.
