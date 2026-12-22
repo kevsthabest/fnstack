@@ -935,3 +935,17 @@ Hardware run to follow: FNSTATS before/after the FNAGENTD
 speed suite — the rx_drops and tcp_retrans deltas across a
 known transfer are the ring/window evidence for the next
 step.
+
+### Window-step binaries staged on hardware (2026-12-22)
+
+Staged through FNAGENTD and hash-verified on-machine, all
+MATCH: C:\FN2\FNUPPER.COM (36592ae4…), C:\FN2\FNSTACK.COM
+(16701499…), FNSTATS.COM in both C:\FN2 and C:\FNAG
+(cda834a3…). dynabook-agentd fnstack2.json re-pinned.
+
+Run to collect after the owner's reboot + RUNFN2 + FNAGENTD
+cycle: FN2_PASS, MEM picture (FNUPPER was 43,824 B total at
+the 2920 window; expect ~+8.2 KB), FNSTATS before the speed
+suite and after it (rx_drops / tcp_retrans deltas are the
+ring evidence), then the suite itself against the fixed
+build's numbers (GET endurance mean ~39.8 KB/s).
