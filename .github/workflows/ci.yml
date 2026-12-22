@@ -30,7 +30,7 @@ jobs:
           echo "21641dd3fc7e6f9145b066418ad23c0e6f6ca98f6cc89892baa361e217177a89  fnipx-pinned/FNIPX.COM" | sha256sum -c -
       - name: Install pinned Rust nightly toolchain
         run: |
-          rustup toolchain install nightly-2026-11-20 --component rust-src llvm-tools-preview
+          rustup toolchain install nightly-2026-11-20 --component rust-src --component llvm-tools-preview
           rustup component add rustfmt --toolchain stable || true
       - name: Create Python venv with Unicorn 2.1.4
         run: |
