@@ -1,0 +1,120 @@
+name: FNSTACK offline build and tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: fnstack-ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout fnstack
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Checkout pinned fnipx for real-binary interop test
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: kevsthabest/fnipx
+          ref: c264f250875256e355500d580fff9d3db6229827
+          path: fnipx-pinned
+          persist-credentials: false
+      - name: Verify pinned FNIPX.COM hash
+        run: |
+          echo "21641dd3fc7e6f9145b066418ad23c0e6f6ca98f6cc89892baa361e217177a89  fnipx-pinned/FNIPX.COM" | sha256sum -c -
+      - name: Install pinned Rust nightly toolchain
+        run: |
+          rustup toolchain install nightly-2026-11-20 --component rust-src --component llvm-tools-preview
+          rustup component add rustfmt --toolchain stable || true
+      - name: Create Python venv with Unicorn 2.1.4
+        run: |
+          python3 -m venv .ci-venv
+          .ci-venv/bin/pip install --disable-pip-version-check unicorn==2.1.4
+      - name: Format, host unit tests, and C SDK header check
+        run: |
+          cargo fmt --check
+          cargo test --lib
+          gcc -x c -fsyntax-only -Wall -Wextra -Iinclude - <<'EOF'
+          #include "fnstack.h"
+          _Static_assert(sizeof(fnstack_req_t) == 24, "req");
+          _Static_assert(sizeof(fnstack_config_t) == 36, "config");
+          _Static_assert(sizeof(fnstack_stats_t) == 32, "stats");
+          EOF
+      - name: Rebuild all COM binaries and verify bit-exact reproducibility
+        run: |
+          python3 build.py
+          git diff --exit-code -- \
+            FNSTACK.COM FNSTACKT.COM FNUPPER.COM FNUPPERT.COM \
+            FNPROBE.COM FNTIME.COM FNDHCP.COM FNPING.COM FNDNS.COM FNFTP.COM
+      - name: Run v2.0 end-to-end and FNIPX interop Unicorn suites
+        run: |
+          .ci-venv/bin/python tests/test_v2.py
+          .ci-venv/bin/python tests/test_fnipx_interop.py --fnipx fnipx-pinned/FNIPX.COM
+      - name: Run inherited Unicorn regression suites (low and upper)
+        run: |
+          .ci-venv/bin/python -u tests/emulate.py
+          .ci-venv/bin/python -u tests/emulate.py --upper
+          .ci-venv/bin/python tests/emulate.py --upper --launch --freecom --redirect
+          .ci-venv/bin/python tests/emulate.py --upper --timing
+          .ci-venv/bin/python tests/emulate.py --upper --probe ok
+          .ci-venv/bin/python tests/emulate.py --upper --fallback
+          .ci-venv/bin/python tests/emulate.py --upper --small
+          .ci-venv/bin/python tests/emulate.py --upper --no-low
+          .ci-venv/bin/python tests/emulate.py --upper --release-error
+      - name: Run host fixture and guest unit tests
+        run: |
+          python3 tests/fixture.py
+          python3 tests/guest/test_pair.py
+      - name: Package deterministic review artifact
+        run: |
+          python3 - <<'EOF'
+          import hashlib, pathlib, shutil, zipfile
+
+          out = pathlib.Path("out")
+          out.mkdir(parents=True, exist_ok=True)
+          files = [
+              "FNSTACK.COM", "FNSTACKT.COM", "FNUPPER.COM", "FNUPPERT.COM",
+              "FNPROBE.COM", "FNTIME.COM", "FNDHCP.COM", "FNPING.COM",
+              "FNDNS.COM", "FNFTP.COM", "RUNFN2.BAT", "include/fnstack.h",
+          ]
+          shutil.copyfile("bench/RUNFN2.BAT", out / "RUNFN2.BAT")
+          entries = {}
+          for name in files:
+              src = (out / "RUNFN2.BAT") if name == "RUNFN2.BAT" else pathlib.Path(name)
+              data = src.read_bytes()
+              entries[name] = data
+          sums_lines = [
+              f"{hashlib.sha256(entries[name]).hexdigest()}  {name}"
+              for name in sorted(entries)
+          ]
+          sums_bytes = ("\n".join(sums_lines) + "\n").encode("ascii")
+          entries["SHA256SUMS.txt"] = sums_bytes
+          (out / "SHA256SUMS.txt").write_bytes(sums_bytes)
+
+          zip_path = out / "FNSTACK-V2-REVIEW.zip"
+          with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+              for name in sorted(entries):
+                  zi = zipfile.ZipInfo(name, date_time=(2026, 12, 22, 0, 0, 0))
+                  zi.compress_type = zipfile.ZIP_DEFLATED
+                  zi.external_attr = 0o644 << 16
+                  zf.writestr(zi, entries[name])
+
+          zip_sha = hashlib.sha256(zip_path.read_bytes()).hexdigest()
+          print(f"ZIP_SHA256={zip_sha}  out/FNSTACK-V2-REVIEW.zip")
+          print("--- SHA256SUMS.txt ---")
+          print(sums_bytes.decode("ascii"), end="")
+          EOF
+      - name: Upload review artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: fnstack-v2-review-${{ github.sha }}
+          path: |
+            out/FNSTACK-V2-REVIEW.zip
+            out/SHA256SUMS.txt
+          if-no-files-found: error

@@ -1,12 +1,14 @@
 # Foreground only. Use the same nonblocking entry for every attempt.
-# IF stays clear between attempts. The private service enables interrupts.
+# IF stays clear between attempts. The private service enables interrupts
+# according to the outer_sti latch (0.4d).
+.text
 wait_check:
  cmpw $0xffe8,%si
- ja badarg
+ ja badarg_iret
  cmpw $24,(%si)
- jne badarg
+ jne badarg_iret
  cmpw $0x7fff,2(%si)
- ja badarg
+ ja badarg_iret
  movw $0,18(%si)
  cmpw $0,2(%si)
  je dispatch
@@ -28,12 +30,16 @@ attempt:
  int $0x2f
  cmpw $0xff06,%ax
  jne waited
- # TCP already pumped. UDP waits also need ARP and queued RX progress.
+ # TCP client/close/accept already pumped. UDP and ICMP waits also need DOS idle service.
  cmpw $0xd720,%bp
- jae elapsed
+ jb pump_idle
+ cmpw $0xd730,%bp
+ jae pump_idle
+ jmp check_elapsed
+pump_idle:
  movw $0xd7f2,%ax
  int $0x2f
-elapsed:
+check_elapsed:
  movl %fs:0x6c,%eax
  subl %edi,%eax
  jnc delta
@@ -59,7 +65,47 @@ expired:
  cmpw $0xd723,%bp
  jne timed_out
 cancel:
- movw $0,%cs:stream_owner
+ pushw %ds
+ pushw %es
+ pushw %fs
+ pushw %gs
+ pushl %eax
+ pushl %ebx
+ pushl %ecx
+ pushl %esi
+ pushl %edi
+ pushl %ebp
+ movw %ss,%cs:api_ss
+ movl %esp,%cs:api_sp
+ movw %cs,%cs:api_seg
+ movw %cs:api_seg,%ss
+ movl $top,%esp
+ pushw %ds
+ popw %fs
+ pushw %cs
+ popw %ds
+ pushw %cs
+ popw %es
+ movw $0xff,api_box
+ movw %bp,api_box+6
+ movw %bx,api_box+2
+ movw %cx,api_box+4
+ movw %fs:6(%si),%ax
+ movw %ax,api_box+8
+ movl %fs:8(%si),%eax
+ movl %eax,api_box+16
+ calll api_dispatch
+ lssl %cs:api_sp,%esp
+ popl %ebp
+ popl %edi
+ popl %esi
+ popl %ecx
+ popl %ebx
+ popl %eax
+ popw %gs
+ popw %fs
+ popw %es
+ popw %ds
 timed_out:
  movw $0xff07,%ax
 waited:
@@ -71,6 +117,10 @@ waited:
  popw %fs
  iretw
 
+badarg_iret:
+ movw $0xff03,%ax
+ iretw
+
 # Piggyback on BIOS user ticks. No PIT writes or INT 08h ownership.
 # Enter the private stack directly. The interrupted stack pays one flags word.
 tick:
@@ -78,7 +128,7 @@ tick:
  cli
  cmpb $0,%cs:busy
  jne chain_tick
- cmpl $0,%cs:callback
+ cmpb $0,%cs:cb_count_asm
  je chain_tick
  movw %ax,%cs:saved_ax
  movw %fs,%ax

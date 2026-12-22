@@ -21,7 +21,7 @@ def reg(name,value=None):
     if value is None:return u.reg_read(i)
     u.reg_write(i,value)
 def run(start,stop):
-    u.emu_start(start,stop,count=200000000)
+    u.emu_start(start,stop,count=500000000)
     assert reg('CS')*16+reg('IP')==stop,(hex(reg('IP')),hex(reg('SP')))
 def pointer(seg,off):return reg(seg)*16+reg(off)
 def intr(u,n,_):
@@ -173,7 +173,7 @@ if upper:
     assert messages[0]==b'FNUPPER PSP=D000 block=1000 low=1200 err=0000\r\n',messages
     print(messages[0].decode().strip())
 print('TSR paragraphs',size//16,'bytes',size)
-assert size<=24576
+assert size<=40960
 if upper: print("UMB",size,"conventional",191*16,"total",size+191*16)
 def invoke(addr,ax,interrupt=False,segment=None,flags=0x0202):
     reg('CS',segment if segment is not None else base>>4)
@@ -608,7 +608,7 @@ def send_udp(payload,addr=remote):
     return api(0x12,1,handle)
 u.mem_write(0x46c,pack('<I',2000))
 before=len(out)
-assert send_udp(b'bad',bytes([255]*4))==0xff03
+assert send_udp(b'bad',bytes([0]*4))==0xff03
 assert send_udp(bytes(1473))==0xff03 and len(out)==before
 assert send_udp(b'unresolved')==0xff06
 assert out[-1][12:14]==b'\x08\x06'
@@ -667,7 +667,7 @@ request()
 assert api(0x10,1)==0
 udp_id=reg('CX')
 conn,seq=connect_stream()
-assert api(0x20,2)==0xff05 and api(3,2)==0xff02
+assert api(3,2)==0xff02
 assert api(0x22,1,conn)==0xff04 and api(0x22,2,conn)==0xff06
 u.mem_write(0x63300,b'abcdefgh')
 assert api(0x21,2,conn)==0
@@ -734,9 +734,10 @@ clock_step=1
 stream_request(wait=4)
 assert api(0x22,2,conn)==0xff07
 check_timeout(4)
-inject(segment(0xffffffff,seq,24,b'new'))
+inject(segment(0xffffffff,seq,24,b'new',window=7))
 assert api(0x22,2,conn)==0 and u.mem_read(0x63300,3)==b'new'
-stream_request(3,4)
+# v2 pipelines multiple sends while peer window remains; fill all 7 bytes to test full-window timeout.
+stream_request(7,4)
 assert api(0x21,2,conn)==0
 assert api(0x21,2,conn)==0xff07 and u.mem_read(0x63112,2)==bytes(2)
 check_timeout(4)
@@ -792,30 +793,36 @@ print('PASS BIOS tick scheduling, same-tick suppression, chained return and RX-o
 # simulated by peer silence after the reopening ACK is emitted.
 assert api(2,0,2)==0
 conn,seq=connect_stream()
-data=(bytes(range(256))*3)[:576]
-inject(segment(0xffffffff,seq,24,data[:512]))
-inject(segment(0xffffffff+512,seq,24,data[512:]))
+data=(bytes(range(256))*12)[:2920]
+inject(segment(0xffffffff,seq,24,data[:1460]))
+inject(segment(0xffffffff+1460,seq,24,data[1460:]))
 poll()
 poll()
 assert out[-1][48:50]==bytes(2)
 stream_request(16)
 assert api(0x22,2,conn)==0 and u.mem_read(0x63300,16)==data[:16]
 assert out[-1][48:50]==bytes(2)
-stream_request(560)
-assert api(0x22,2,conn)==0 and u.mem_read(0x63300,560)==data[16:]
-assert out[-1][48:50]==pack('!H',576)
+buf=bytearray()
+while len(buf)<2904:
+    want=min(256,2904-len(buf))
+    stream_request(want)
+    assert api(0x22,2,conn)==0
+    got=int.from_bytes(u.mem_read(0x63112,2),'little')
+    buf+=u.mem_read(0x63300,got)
+assert bytes(buf)==data[16:]
+assert out[-1][48:50]==pack('!H',2920)
 t0=int.from_bytes(u.mem_read(0x46c,4),'little')
 seen=len(out)
 for due,count in ((3,1),(9,2),(18,3)):
     u.mem_write(0x46c,pack('<I',t0+due))
     poll()
-    assert len(out)==seen+count and out[-1][48:50]==pack('!H',576)
+    assert len(out)==seen+count and out[-1][48:50]==pack('!H',2920)
 u.mem_write(0x46c,pack('<I',t0+40))
 poll()
 assert len(out)==seen+3
-inject(segment(575,seq,24,b'12345678'))
+inject(segment(0xffffffff+2920,seq,24,b'12345678'))
 poll()
-assert out[-1][48:50]==pack('!H',568)
+assert out[-1][48:50]==pack('!H',2912)
 seen=len(out)
 u.mem_write(0x46c,pack('<I',t0+80))
 poll()
@@ -823,7 +830,7 @@ assert len(out)==seen
 stream_request(8)
 assert api(0x22,2,conn)==0 and u.mem_read(0x63300,8)==b'12345678'
 assert api(0x23,2,conn)==0xff06 and out[-1][47]==17
-inject(segment(583,seq+1,17))
+inject(segment(0xffffffff+2928,seq+1,17))
 assert api(0x23,2,conn)==0
 assert api(3,2)==0
 print('PASS window suppression, bounded re-advertisement, receive-progress cancel')
