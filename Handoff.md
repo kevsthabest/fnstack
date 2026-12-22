@@ -40,6 +40,7 @@ before starting it; leave the result here when you stop.
 
 | Date | Who | Step claimed | Branch | State |
 |---|---|---|---|---|
+| 2026-12-22 | FNSTACK seat (owner's go) | Throughput step 2: RX ring 2 -> 8 slots (evidence: rx_drops Δ576 in the 8192-window run) | agent/fnstack/rx-ring-8 | released · offline-verified (see entry below); hardware run pending |
 | 2026-12-22 | FNSTACK seat (owner's go) | Throughput step: primary TCP window 2920 -> 8192 RX / 5840 TX; new FNSTATS.COM diagnostics tool | agent/fnstack/window-8192-fnstats | released · offline-verified (see entry below); hardware run pending |
 | 2026-12-22 | FNSTACK seat (owner's decision) | SPEC amendment: temporary resident ceiling 0xA000 -> 0xF000 | agent/fnstack/temp-ceiling-f000 | released · see amendment entry below |
 | 2026-12-22 | FNSTACK seat (owner's go) | TCP retransmit fixes F1+F2 with regression tests; FNAGENTD segment-aligned buffer + accumulated PUT writes | agent/fnstack/tcp-rtx-fixes | released · offline-verified (see entry below); hardware re-run pending |
@@ -980,3 +981,39 @@ the ring as the PUT bottleneck with counter evidence, as
 the sequence was designed to do. Next step: RX ring 2 -> 8
 slots (a full window burst fits), ~9 KB — resident top
 lands ~58 KB, inside the temporary ceiling.
+
+### Throughput step 2 — RX ring 2 -> 8 slots (2026-12-22)
+
+Built on the FNSTATS evidence from the 8192-window run
+(rx_drops Δ576, PUT retransmit-paced at ~16 KB/s).
+
+- entry.S: sizes table 2 -> 8 entries, rx pool 3,028 ->
+  12,112 B, slot offsets via a new rx_off table; producer
+  completion and consumer head advance by 2 mod 16 instead
+  of toggling. The timer-pass look-ahead advances the same
+  way.
+- Alt-slot retire rule, generalized with care: the freed
+  look-ahead slot is handed to the producer only when the
+  producer's next target is the skipped head frame itself
+  (tail == head). Unconditional rewinding — harmless with
+  two slots — would strand free slots behind the fill
+  frontier and break fill order with eight. The two-slot
+  behaviour is preserved exactly in the case it existed
+  for. SPEC S5 reentrancy line amended to match (the S5
+  ceiling note already named this step).
+- FNUPPER top 58,064 B UMB (61,120 total): inside the
+  temporary 0xF000 ceiling, 3,376 B of slack left.
+- Test fallout: tests/emulate.py's ring-full scenario now
+  fills eight slots (six extra corrupt copies, refused
+  ninth) and drains them before continuing — intent
+  unchanged, re-based with the reason in-line.
+- Offline verification: cargo test --lib 10/10; test_v2
+  11/11; test_fnagentd 3/3; FNIPX interop PASS both
+  builds; emulate.py all nine variants PASS (timer-pass
+  ARP learning and the look-ahead paths exercise the new
+  retire rule); fixture + guest pair PASS.
+
+Hardware run to follow: FNSTATS before/after plus the
+FNAGENTD suite — PUT is the number that should move
+(16.4 KB/s retransmit-paced with the 2-slot ring), and
+rx_drops should land near zero.

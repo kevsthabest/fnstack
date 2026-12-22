@@ -105,7 +105,9 @@ Full wire/register specification: [`docs/api-contract.md`](docs/api-contract.md)
   wrapping. Never reprogram the PIT or hook `INT 08h`. `INT 1Ch` remains
   RX-only and only enters service when at least one UDP callback is registered.
 - **Reentrancy:** Zero DOS calls in resident code. Packet ISR writes only to
-  the 2-slot raw RX ring. Deferred callbacks run on FNSTACK's private stack
+  the raw RX ring (2 slots originally; 8 since the 2026-12-22 throughput
+  amendment — FNSTATS showed the 2-slot ring refusing ~7.8% of offered
+  frames at an 8192 B window). Deferred callbacks run on FNSTACK's private stack
   with `IF=1`, `DF=0`, and allow at most one nonblocking `D713` on that socket.
 - **Hardware qualification rule:** Offline host tests and Unicorn emulation
   verify logic and binary ABI only. Physical DynaBook qualification (Option 6
