@@ -22,8 +22,11 @@ IF ERRORLEVEL 1 GOTO FAIL_DHCP
 ECHO [4/6] FNPING.COM gw 4>> C:\FN2\FN2.LOG
 C:\FN2\FNPING.COM gw 4 >> C:\FN2\FN2.LOG
 IF ERRORLEVEL 1 GOTO FAIL_PING
-ECHO [5/6] FNDNS.COM example.com>> C:\FN2\FN2.LOG
-C:\FN2\FNDNS.COM example.com >> C:\FN2\FN2.LOG
+REM Stage 5 uses an explicit resolver: the DHCP-supplied router
+REM NXDOMAINs example.com on this LAN (verified from LAZYDOG too,
+REM 2026-12-22), so the scripted leg queries 1.1.1.1 instead.
+ECHO [5/6] FNDNS.COM example.com 1.1.1.1>> C:\FN2\FN2.LOG
+C:\FN2\FNDNS.COM example.com 1.1.1.1 >> C:\FN2\FN2.LOG
 IF ERRORLEVEL 1 GOTO FAIL_DNS
 ECHO [6/6] Complete>> C:\FN2\FN2.LOG
 ECHO FN2_PASS>> C:\FN2\FN2.LOG

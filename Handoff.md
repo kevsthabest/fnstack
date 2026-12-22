@@ -521,3 +521,17 @@ Branch: `feat/fnstack-v2-default-stack`.
   `FNIPX` + `FNDRIVE` + live Wi-Fi play and AGENTD-over-`D724`/`D725` remain
   subsequent steps.
 
+
+### FN2 BAT fix — DNS stage uses an explicit resolver (2026-12-22)
+
+The first C:\FN2 hardware run passed load/presence/DHCP/ping and
+failed stage 5 (FNDNS example.com) because the DHCP-supplied
+router (192.168.2.1) returns NXDOMAIN for example.com on this
+LAN — verified independently from LAZYDOG (Windows nslookup to
+the router fails the same way; the router resolves other names,
+and 1.1.1.1/8.8.8.8 resolve example.com). bench/RUNFN2.BAT now
+queries 1.1.1.1 explicitly, with the reason in a REM block. New
+RUNFN2.BAT: 2,174 B, sha256 a775a74383ea4cc6ac1913b7ffa54ebe7
+669ea06710b34ea95497a265dc77bf5. Note: the dynabook-agentd
+fnstack2.json manifest still pins the old BAT hash (2188099d…) —
+a re-pin follow-up belongs to that repo.
