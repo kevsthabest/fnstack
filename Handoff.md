@@ -949,3 +949,34 @@ the 2920 window; expect ~+8.2 KB), FNSTATS before the speed
 suite and after it (rx_drops / tcp_retrans deltas are the
 ring evidence), then the suite itself against the fixed
 build's numbers (GET endurance mean ~39.8 KB/s).
+
+### Window step on hardware — GET way up, PUT exposes the ring (2026-12-22)
+
+FN2_PASS with the 8192-window build. MEM: FNUPPER total
+52,016 B (43,824 + exactly the 8,192 pool growth), upper
+48,944, conventional unchanged 3,072.
+
+FNAGENTD suite (log fnag-test3.log) vs the 2920-window build:
+- GET transformed: 256 KiB 96.0 KB/s (was 34.8); 1 MiB 47.9
+  (was 34.8); endurance 34.5 / 69.6 / 62.2 / 44.7 / 61.9,
+  mean ~54.6 (was ~39.8). All hash/byte-exact, fails=0.
+- PUT collapsed: 15.9–16.4 KB/s in every leg (was
+  39.3–46.7), dead flat across sizes — a retransmit-paced
+  equilibrium, not a throughput ceiling.
+
+FNSTATS deltas across the suite (the instrument's first
+evidence): rx_drops 11 -> 587 (Δ576, ~7.8% of offered
+frames refused at the ring), our tcp_retrans Δ30,
+udp_drops 0. BEFORE snapshot already showed rx_drops=11
+from boot traffic alone. Mechanism: at an 8192 B window the
+peer bursts 5–6 segments; FNAGENTD's foreground loop drains
+the 2-slot ring between disk writes, bursts arriving
+mid-write overflow it, and the peer's RTO paces PUT to
+~16 KB/s. At the old 2920 window a burst was 2 segments and
+the ring just kept up — which is why PUT was faster before.
+
+Verdict: the window raise is a clear GET win and it exposed
+the ring as the PUT bottleneck with counter evidence, as
+the sequence was designed to do. Next step: RX ring 2 -> 8
+slots (a full window burst fits), ~9 KB — resident top
+lands ~58 KB, inside the temporary ceiling.
