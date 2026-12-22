@@ -40,6 +40,7 @@ before starting it; leave the result here when you stop.
 
 | Date | Who | Step claimed | Branch | State |
 |---|---|---|---|---|
+| 2026-12-22 | FNSTACK seat (owner's go) | Throughput step: primary TCP window 2920 -> 8192 RX / 5840 TX; new FNSTATS.COM diagnostics tool | agent/fnstack/window-8192-fnstats | released · offline-verified (see entry below); hardware run pending |
 | 2026-12-22 | FNSTACK seat (owner's decision) | SPEC amendment: temporary resident ceiling 0xA000 -> 0xF000 | agent/fnstack/temp-ceiling-f000 | released · see amendment entry below |
 | 2026-12-22 | FNSTACK seat (owner's go) | TCP retransmit fixes F1+F2 with regression tests; FNAGENTD segment-aligned buffer + accumulated PUT writes | agent/fnstack/tcp-rtx-fixes | released · offline-verified (see entry below); hardware re-run pending |
 | 2026-12-22 | Neon | FNSTACK v2.0 default FreeDOS stack | feat/fnstack-v2-default-stack | released · offline-tested; DynaBook hardware qualification pending |
@@ -894,3 +895,43 @@ wall is the named trigger).
   restage. The headroom it opens (~20 KiB) is earmarked for
   the window/RX-ring work, gated on the diagnostics step in
   the triage order.
+
+### Throughput step 1 — primary window 8192 + FNSTATS.COM (2026-12-22)
+
+First spend of the temporary 0xF000 ceiling, sequenced
+deliberately: the window is the provable limiter (throughput
+ceiling = window / RTT), while the RX ring's role is still
+unmeasured — so this step also builds the instrument that
+measures it, and the ring decision waits for that evidence.
+
+- tcp.rs tiers: slot 0 is now (8192 RX, 5840 TX); slots 1–3
+  unchanged. Pool 8,836 -> 17,028 B. FNUPPER top 0xBF80
+  (49,024 B), inside the temporary ceiling with ~12 KB to
+  spare — a later ring expansion (6 extra slots ≈ 9 KB)
+  still fits if the evidence calls for it.
+- FNSTATS.COM (new, 1,343 B, sha256 cda834a3…): transient
+  tool printing the resident D707 counters (rx/tx frames,
+  rx_drops at the ring, udp_drops, tcp_retrans, ARP
+  hits/misses). Shared StatsBlock/get_stats added to
+  dos_rt.rs; SPEC tool table and build.py updated. The
+  ring-drop counter already existed in the resident; it was
+  simply unreadable from DOS until now.
+- Test fallout, both stale-ceiling artifacts, re-based with
+  reasons recorded in-line: tests/emulate.py's hardcoded
+  40960 size assert now tracks SPEC S5 (61440), and its
+  window re-advertisement scenario now fills the 8192 B
+  receive buffer (poll per segment — one frame drains per
+  poll, as the harness models the 2-slot ring).
+  tests/test_v2.py test_5's D727 assertion tracks the new
+  slot-0 TX tier (5840); new test_11 runs FNSTATS.COM in the
+  emulator.
+- Offline verification: cargo test --lib 10/10; test_v2
+  11/11; test_fnagentd 3/3; FNIPX interop PASS both builds;
+  emulate.py all nine variants PASS; fixture + guest pair
+  PASS. New hashes: FNUPPER.COM 36592ae4…, FNSTACK.COM
+  16701499….
+
+Hardware run to follow: FNSTATS before/after the FNAGENTD
+speed suite — the rx_drops and tcp_retrans deltas across a
+known transfer are the ring/window evidence for the next
+step.

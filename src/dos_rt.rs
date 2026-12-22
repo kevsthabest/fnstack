@@ -182,6 +182,42 @@ impl ConfigBlock {
     }
 }
 
+#[repr(C, packed)]
+#[derive(Clone, Copy)]
+pub struct StatsBlock {
+    pub size: u16,
+    pub active_mask: u16,
+    pub rx_frames: u32,
+    pub tx_frames: u32,
+    pub rx_drops: u32,
+    pub udp_drops: u32,
+    pub tcp_retrans: u32,
+    pub arp_hits: u32,
+    pub arp_misses: u32,
+}
+
+impl StatsBlock {
+    pub const fn new() -> Self {
+        Self {
+            size: 32,
+            active_mask: 0,
+            rx_frames: 0,
+            tx_frames: 0,
+            rx_drops: 0,
+            udp_drops: 0,
+            tcp_retrans: 0,
+            arp_hits: 0,
+            arp_misses: 0,
+        }
+    }
+}
+
+pub fn get_stats(st: &mut StatsBlock) -> bool {
+    st.size = 32;
+    let (ax, _, _, _, _) = d7(0xd707, 0, 0, st as *mut StatsBlock as u16);
+    ax == 0
+}
+
 pub fn get_config(cfg: &mut ConfigBlock) -> bool {
     cfg.size = 36;
     let (ax, _, _, _, _) = d7(0xd705, 0, 0, cfg as *mut ConfigBlock as u16);

@@ -14,13 +14,13 @@ pub const TCP_RTO_BASE: u32 = 19;
 
 // Tiered (rx_cap, tx_cap) buffers per stream slot.
 pub const TCP_TIERS: [(usize, usize); TCP_STREAMS] = [
-    (2920, 2920), // slot 0: 2xMSS RX, 2xMSS TX (5,840 B)
+    (8192, 5840), // slot 0: 8 KiB RX, 4xMSS TX (14,032 B)
     (1460, 512),  // slot 1: 1xMSS RX, 512 B TX (1,972 B)
     (256, 256),   // slot 2: 512 B
     (256, 256),   // slot 3: 512 B
 ];
 
-pub const TCP_POOL_BYTES: usize = 5840 + 1972 + 512 + 512;
+pub const TCP_POOL_BYTES: usize = 14032 + 1972 + 512 + 512;
 
 pub const fn tier_rx_offset(slot: usize) -> usize {
     let mut off = 0usize;

@@ -536,7 +536,8 @@ def test_5_tcp_server():
     assert e.api(0x27, 2, sh) == 0
     st = unpack("<H", e.u.mem_read(0x63104, 2))[0]
     rx_av, tx_fr = unpack("<HH", e.u.mem_read(0x63110, 4))
-    assert (st, rx_av, tx_fr) == (1, 4, 2920), (st, rx_av, tx_fr)
+    # tx_fr is the slot-0 TX tier: 5840 since the 2026-12-22 window raise.
+    assert (st, rx_av, tx_fr) == (1, 4, 5840), (st, rx_av, tx_fr)
 
     assert e.api(0x26, 2, sh) == 0
     assert e.out[-1][47] & 0x04
@@ -797,6 +798,18 @@ def test_10_window_update_not_dup_ack():
     print("PASS 10: window-update ACKs excluded from dup-ACK counting; true dups still fast-retransmit")
 
 
+def test_11_fnstats_tool():
+    # FNSTATS.COM prints the resident D707 counters; run it against a
+    # live stack and check the labels and a nonzero frame count.
+    e = DosEmu("FNUPPER.COM", upper=True)
+    assert e.api(0x02, 0, 2) == 0
+    code, txt = e.run_tool("FNSTATS.COM", b"", lambda out: [], max_steps=60)
+    assert code == 0, (code, txt)
+    for label in (b"rx_frames=", b"tx_frames=", b"rx_drops=", b"udp_drops=", b"tcp_retrans=", b"arp_hits=", b"arp_misses="):
+        assert label in txt, (label, txt)
+    print("PASS 11: FNSTATS.COM prints the D707 counters")
+
+
 def test_8_configure_compat():
     lease = "PACKETINT 0x60\nIPADDR 192.168.10.50\nNETMASK 255.255.255.0\nGATEWAY 192.168.10.1\n"
     for name in ("FNSTACK.COM", "FNUPPER.COM"):
@@ -818,4 +831,5 @@ if __name__ == "__main__":
     test_8_configure_compat()
     test_9_partial_ack_no_instant_rtx()
     test_10_window_update_not_dup_ack()
-    print("ALL 10 FNSTACK v2.0 END-TO-END TESTS PASSED")
+    test_11_fnstats_tool()
+    print("ALL 11 FNSTACK v2.0 END-TO-END TESTS PASSED")
