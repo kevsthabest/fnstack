@@ -14,7 +14,8 @@ Revision history:
   owner's request: live DHCP/DNS/ICMP/FTP companion tools, multi-entry ARP +
   gateway routing, 4-socket UDP with broadcast/multicast, 4-stream pipelined
   TCP (client + passive server for AGENTD and cross-platform apps), C SDK header
-  (`include/fnstack.h`), and a 40 KiB (`0xA000`) Option 6 UMB ceiling.
+  (`include/fnstack.h`), and a 40 KiB (`0xA000`) Option 6 UMB ceiling
+  (temporarily raised to 60 KiB / `0xF000` — see §5).
 
 ## 1. Purpose
 
@@ -88,10 +89,17 @@ Full wire/register specification: [`docs/api-contract.md`](docs/api-contract.md)
 
 ## 5. Budgets and rules
 
-- **Memory ceiling:** `link.ld` enforces `top <= 0xA000` (40 KiB, including PSP
-  and private stacks) for both `FNSTACK.COM` and `FNUPPER.COM`, aligning with
-  the hardware-proven Option 6 UMB budget. `FNUPPER`'s conventional I/O
-  trampoline remains fixed at 191 paragraphs (`3,056 B`).
+- **Memory ceiling:** `link.ld` enforces `top <= 0xF000` (60 KiB, including
+  PSP and private stacks) for both `FNSTACK.COM` and `FNUPPER.COM`.
+  **Temporary working ceiling** (owner's decision, 2026-12-22): the original
+  40 KiB (`0xA000`) figure aligned with the hardware-proven Option 6 UMB
+  budget, but the measured Option 6 map offers a ~64 KiB contiguous upper
+  block, and the throughput work (larger TCP windows, deeper RX ring) needs
+  room the 40 KiB figure no longer leaves. The ceiling is raised while that
+  work is in flight and will be re-baselined to measured need when it lands —
+  or revisited immediately if any profile hits an install wall because of it.
+  `FNUPPER`'s conventional I/O trampoline remains fixed at 191 paragraphs
+  (`3,056 B`).
 - **Timer discipline:** Read `0040:006C` defensively with `0x1800B0` midnight
   wrapping. Never reprogram the PIT or hook `INT 08h`. `INT 1Ch` remains
   RX-only and only enters service when at least one UDP callback is registered.
