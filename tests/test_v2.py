@@ -414,7 +414,24 @@ def test_2_ping():
 
     code, txt = e.run_tool("FNPING.COM", b" 192.0.2.1 2", respond)
     assert code == 0 and b"Sent=2 Received=2" in txt, (code, txt)
-    print("PASS 2: FNPING.COM (2 Echo Request/Reply) + unsolicited Echo Reply responder")
+
+    # Also verify `FNPING gw 1` resolves the configured gateway via D705.
+    e.set_config(LOCAL_IP, bytes([255, 255, 255, 0]), GW_IP, bytes(4), bytes(4), PEER_IP)
+
+    def respond_gw(frames):
+        out = []
+        for f in frames:
+            if f[12:14] == b"\x08\x06" and f[20:22] == b"\x00\x01" and f[38:42] == GW_IP:
+                out.append(arp_pkt(2, GW_MAC, GW_IP, MAC, LOCAL_IP))
+            elif f[12:14] == b"\x08\x00" and f[23] == 1 and f[34] == 8 and f[30:34] == GW_IP:
+                ident, seq = unpack("!HH", f[38:42])
+                n = unpack("!H", f[16:18])[0] - 28
+                out.append(icmp_pkt(GW_MAC, MAC, GW_IP, LOCAL_IP, 0, 0, ident, seq, f[42 : 42 + n]))
+        return out
+
+    code, txt = e.run_tool("FNPING.COM", b" gw 1", respond_gw)
+    assert code == 0 and b"Reply from 192.0.2.254" in txt and b"Sent=1 Received=1" in txt, (code, txt)
+    print("PASS 2: FNPING.COM (2 Echo Request/Reply + gw 1) + unsolicited Echo Reply responder")
 
 
 def test_3_dns():

@@ -102,7 +102,14 @@ impl Stack {
         if self.cfg.local_ip == [0; 4] {
             return 0;
         }
-        build_arp(out, 1, &self.mac, self.cfg.local_ip, &[0; 6], self.cfg.local_ip)
+        build_arp(
+            out,
+            1,
+            &self.mac,
+            self.cfg.local_ip,
+            &[0; 6],
+            self.cfg.local_ip,
+        )
     }
 
     /// Sends a UDP payload returning `(frame_len, api_err)`. Handles ARP-miss cleanly.
@@ -149,7 +156,15 @@ impl Stack {
         };
         let src_port = self.udp.sockets[slot].port;
         let l4 = UdpState::build_udp_header(out, src_port, dst_port, payload_len);
-        let n = build_ipv4(out, &self.mac, &dst_mac, self.cfg.local_ip, dst_ip, PROTO_UDP, l4);
+        let n = build_ipv4(
+            out,
+            &self.mac,
+            &dst_mac,
+            self.cfg.local_ip,
+            dst_ip,
+            PROTO_UDP,
+            l4,
+        );
         (n, ERR_OK)
     }
 
@@ -211,7 +226,8 @@ impl Stack {
     ) -> (usize, bool) {
         if !frame.is_empty() {
             self.stats.rx_frames = self.stats.rx_frames.wrapping_add(1);
-            if let Some(reply_len) = self.handle_frame(tick_only, now, frame, udp_pool, tcp_pool, out)
+            if let Some(reply_len) =
+                self.handle_frame(tick_only, now, frame, udp_pool, tcp_pool, out)
             {
                 return (reply_len, false);
             }
@@ -219,8 +235,15 @@ impl Stack {
         if tick_only {
             return (0, false);
         }
-        self.tcp
-            .drive_tx(now, &self.cfg, &mut self.arp, &self.mac, tcp_pool, out, &mut self.stats)
+        self.tcp.drive_tx(
+            now,
+            &self.cfg,
+            &mut self.arp,
+            &self.mac,
+            tcp_pool,
+            out,
+            &mut self.stats,
+        )
     }
 
     #[inline(never)]
@@ -254,7 +277,14 @@ impl Stack {
             }
             if op == 1 && for_me && (f[..6] == self.mac || f[..6] == BCAST_MAC) {
                 self.arp.refresh(src_ip, src_mac, now);
-                return Some(build_arp(out, 2, &self.mac, self.cfg.local_ip, &src_mac, src_ip));
+                return Some(build_arp(
+                    out,
+                    2,
+                    &self.mac,
+                    self.cfg.local_ip,
+                    &src_mac,
+                    src_ip,
+                ));
             }
             return None;
         }
@@ -266,7 +296,10 @@ impl Stack {
 
         match ip.proto {
             PROTO_UDP => {
-                if self.udp.enqueue(ip.payload, ip.src_ip, udp_pool, &mut self.stats.udp_drops) {
+                if self
+                    .udp
+                    .enqueue(ip.payload, ip.src_ip, udp_pool, &mut self.stats.udp_drops)
+                {
                     return None;
                 }
                 if !tick_only
@@ -306,8 +339,14 @@ impl Stack {
                 }
             }
             PROTO_TCP if !tick_only => {
-                self.tcp
-                    .handle_rx(ip.payload, ip.src_ip, ip.src_mac, now, tcp_pool, &mut self.stats);
+                self.tcp.handle_rx(
+                    ip.payload,
+                    ip.src_ip,
+                    ip.src_mac,
+                    now,
+                    tcp_pool,
+                    &mut self.stats,
+                );
             }
             _ => {}
         }

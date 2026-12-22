@@ -121,7 +121,9 @@ pub fn parse_reply(pkt: &[u8], expected_xid: u32, mac: &[u8; 6]) -> Option<DhcpL
                     lease.dns2.copy_from_slice(&val[4..8]);
                 }
             }
-            51 if len == 4 => lease.lease_secs = u32::from_be_bytes([val[0], val[1], val[2], val[3]]),
+            51 if len == 4 => {
+                lease.lease_secs = u32::from_be_bytes([val[0], val[1], val[2], val[3]])
+            }
             54 if len == 4 => lease.server_id.copy_from_slice(val),
             _ => {}
         }

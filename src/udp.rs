@@ -1,5 +1,7 @@
 use crate::wire::{word, PROTO_UDP};
-use crate::{ERR_BADARG, ERR_BADHANDLE, ERR_DUPLICATE, ERR_EXHAUSTED, ERR_OK, ERR_SHORTBUF, ERR_WOULDBLOCK};
+use crate::{
+    ERR_BADARG, ERR_BADHANDLE, ERR_DUPLICATE, ERR_EXHAUSTED, ERR_OK, ERR_SHORTBUF, ERR_WOULDBLOCK,
+};
 
 pub const UDP_SOCKETS: usize = 4;
 pub const UDP_POOL_BYTES: usize = 2976;
@@ -93,7 +95,13 @@ impl UdpState {
             .position(|s| s.owner == owner && s.handle == handle)
     }
 
-    pub fn open(&mut self, owner: u16, requested_port: u16, cb_off: u16, cb_seg: u16) -> Result<u16, u16> {
+    pub fn open(
+        &mut self,
+        owner: u16,
+        requested_port: u16,
+        cb_off: u16,
+        cb_seg: u16,
+    ) -> Result<u16, u16> {
         let slot = match self.sockets.iter().position(|s| s.owner == 0) {
             Some(i) => i,
             None => return Err(ERR_EXHAUSTED),
@@ -264,7 +272,8 @@ impl UdpState {
         if dst.len() < meta.len as usize {
             return Err((ERR_SHORTBUF, meta.len));
         }
-        dst[..meta.len as usize].copy_from_slice(&pool[meta.offset..meta.offset + meta.len as usize]);
+        dst[..meta.len as usize]
+            .copy_from_slice(&pool[meta.offset..meta.offset + meta.len as usize]);
         self.remove_meta(slot, meta, pool);
         Ok((meta.len, meta.src_port, meta.src_ip))
     }

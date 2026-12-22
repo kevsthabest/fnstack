@@ -16,14 +16,23 @@ pub extern "C" fn rust_main() -> u32 {
     let mut args: [&[u8]; 3] = [b""; 3];
     let nargs = split_ws(&cmd[..clen], &mut args);
     if nargs < 1 {
-        puts(b"Usage: FNPING <ip> [count]\r\n");
+        puts(b"Usage: FNPING <ip|gw> [count]\r\n");
         return 1;
     }
-    let target = match parse_ip(args[0]) {
-        Some(ip) => ip,
-        None => {
-            puts(b"Invalid IP.\r\n");
+    let target = if args[0] == b"gw" || args[0] == b"GW" {
+        let mut cfg = ConfigBlock::new();
+        if !get_config(&mut cfg) || cfg.gateway == [0; 4] {
+            puts(b"No gateway configured.\r\n");
             return 1;
+        }
+        cfg.gateway
+    } else {
+        match parse_ip(args[0]) {
+            Some(ip) => ip,
+            None => {
+                puts(b"Invalid IP.\r\n");
+                return 1;
+            }
         }
     };
     let count = if nargs >= 2 {
@@ -89,5 +98,9 @@ pub extern "C" fn rust_main() -> u32 {
     puts(b" Received=");
     put_u32(received);
     puts(b"\r\n");
-    if received > 0 { 0 } else { 1 }
+    if received > 0 {
+        0
+    } else {
+        1
+    }
 }

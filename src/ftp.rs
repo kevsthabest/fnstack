@@ -2,7 +2,11 @@
 
 /// Parses the 3-digit FTP reply code at the start of a line (e.g. b"227 Entering...").
 pub fn parse_code(line: &[u8]) -> Option<u16> {
-    if line.len() < 3 || !line[0].is_ascii_digit() || !line[1].is_ascii_digit() || !line[2].is_ascii_digit() {
+    if line.len() < 3
+        || !line[0].is_ascii_digit()
+        || !line[1].is_ascii_digit()
+        || !line[2].is_ascii_digit()
+    {
         return None;
     }
     Some(((line[0] - b'0') as u16) * 100 + ((line[1] - b'0') as u16) * 10 + (line[2] - b'0') as u16)
@@ -66,5 +70,9 @@ pub fn parse_ipv4(s: &[u8]) -> Option<[u8; 4]> {
         out[idx] = v as u8;
         idx += 1;
     }
-    if idx == 4 { Some(out) } else { None }
+    if idx == 4 {
+        Some(out)
+    } else {
+        None
+    }
 }

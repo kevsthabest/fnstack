@@ -54,7 +54,11 @@ impl ArpCache {
     }
 
     pub fn should_ask(&mut self, ip: [u8; 4], now: u32) -> bool {
-        if let Some(idx) = self.entries.iter().position(|e| e.ip == ip && (e.valid || e.has_asked)) {
+        if let Some(idx) = self
+            .entries
+            .iter()
+            .position(|e| e.ip == ip && (e.valid || e.has_asked))
+        {
             let e = &mut self.entries[idx];
             if e.has_asked && elapsed(now, e.asked) < ARP_RETRY {
                 return false;

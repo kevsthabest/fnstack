@@ -10,10 +10,10 @@ pub mod health;
 pub mod icmp;
 pub mod stack;
 pub mod tcp;
-pub mod udp;
-pub mod wire;
 #[cfg(test)]
 mod tests;
+pub mod udp;
+pub mod wire;
 
 pub const MAX_FRAME: usize = 1514;
 pub const BIOS_MIDNIGHT: u32 = 0x1800b0;

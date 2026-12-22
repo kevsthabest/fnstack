@@ -159,8 +159,15 @@ unsafe extern "C" fn poll(op: u32, now: u32, p: *const u8, len: usize) -> usize 
             n
         }
         3 => {
-            let (n, err) =
-                s.send_udp_op(to_owner, to_handle, to_dst, to_port, to_size as usize, now, o);
+            let (n, err) = s.send_udp_op(
+                to_owner,
+                to_handle,
+                to_dst,
+                to_port,
+                to_size as usize,
+                now,
+                o,
+            );
             result = err;
             n
         }
@@ -229,15 +236,13 @@ unsafe extern "C" fn api_dispatch() -> u32 {
             s.get_config(&mut *(b.buf.as_mut_ptr() as *mut [u8; CONFIG_BLOCK_LEN]));
             ERR_OK
         }
-        0x06 => {
-            match s.set_config(&*(b.buf.as_ptr() as *const [u8; CONFIG_BLOCK_LEN])) {
-                Ok(garp) => {
-                    b.a1 = garp as u16;
-                    ERR_OK
-                }
-                Err(e) => e,
+        0x06 => match s.set_config(&*(b.buf.as_ptr() as *const [u8; CONFIG_BLOCK_LEN])) {
+            Ok(garp) => {
+                b.a1 = garp as u16;
+                ERR_OK
             }
-        }
+            Err(e) => e,
+        },
         0x07 => {
             s.stats.rx_drops = rx_drops_ctr;
             s.stats.tx_frames = tx_frames_ctr;
@@ -333,7 +338,8 @@ unsafe extern "C" fn api_dispatch() -> u32 {
                 } else {
                     let (_, tx_cap) = TCP_TIERS[slot];
                     let tx_free = tx_cap.saturating_sub(st_ref.tx_len as usize);
-                    let win_room = (st_ref.peer_win as usize).saturating_sub(st_ref.tx_len as usize);
+                    let win_room =
+                        (st_ref.peer_win as usize).saturating_sub(st_ref.tx_len as usize);
                     let room = tx_free.min(win_room);
                     if room == 0 {
                         ERR_WOULDBLOCK
@@ -438,7 +444,11 @@ unsafe extern "C" fn api_dispatch() -> u32 {
                     b.a2 = r.id;
                     b.a3 = r.seq;
                     b.ip = r.src_ip;
-                    core::ptr::copy_nonoverlapping(r.data.as_ptr(), b.buf.as_mut_ptr(), r.len as usize);
+                    core::ptr::copy_nonoverlapping(
+                        r.data.as_ptr(),
+                        b.buf.as_mut_ptr(),
+                        r.len as usize,
+                    );
                     ERR_OK
                 }
             }

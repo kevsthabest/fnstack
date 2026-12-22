@@ -2,7 +2,7 @@ use crate::arp::{ArpCache, ARP_TTL};
 use crate::config::{NetConfig, NextHop, Stats, CONFIG_BLOCK_LEN, STATS_BLOCK_LEN};
 use crate::consumers::Consumers;
 use crate::dhcp::{
-    build_request, parse_reply, DHCPACK, DHCPDISCOVER, DHCP_MAGIC, DHCPOFFER, DHCPREQUEST,
+    build_request, parse_reply, DHCPACK, DHCPDISCOVER, DHCPOFFER, DHCPREQUEST, DHCP_MAGIC,
 };
 use crate::dns::{build_query, parse_a_record};
 use crate::ftp::{parse_code, parse_ipv4, parse_pasv};
@@ -40,7 +40,15 @@ fn make_udp_frame(
     put(&mut out[36..], dport);
     put(&mut out[38..], (8 + payload.len()) as u16);
     out[42..42 + payload.len()].copy_from_slice(payload);
-    let n = build_ipv4(&mut out, &src_mac, &dst_mac, src_ip, dst_ip, PROTO_UDP, 8 + payload.len());
+    let n = build_ipv4(
+        &mut out,
+        &src_mac,
+        &dst_mac,
+        src_ip,
+        dst_ip,
+        PROTO_UDP,
+        8 + payload.len(),
+    );
     out[..n].to_vec()
 }
 
@@ -101,7 +109,20 @@ fn wire_broadcast_multicast_and_dhcp_zero_ip() {
     assert_eq!(&p.payload[8..], b"mdns");
 
     // Non-UDP rejected when unconfigured
-    let tcp = make_tcp_frame(MAC_B, MAC_A, IP_B, IP_A, 80, 50000, 1, 0, 0x02, 1460, &[], &[]);
+    let tcp = make_tcp_frame(
+        MAC_B,
+        MAC_A,
+        IP_B,
+        IP_A,
+        80,
+        50000,
+        1,
+        0,
+        0x02,
+        1460,
+        &[],
+        &[],
+    );
     assert!(parse_ip_frame(&tcp, &MAC_A, [0; 4], [0; 4]).is_none());
 }
 
@@ -119,7 +140,10 @@ fn config_routing_and_blocks_roundtrip() {
     cfg.gateway = [192, 0, 2, 254];
     cfg.dns1 = [8, 8, 8, 8];
     cfg.dns2 = [1, 1, 1, 1];
-    assert_eq!(cfg.next_hop([8, 8, 8, 8]), Some(NextHop::Unicast([192, 0, 2, 254])));
+    assert_eq!(
+        cfg.next_hop([8, 8, 8, 8]),
+        Some(NextHop::Unicast([192, 0, 2, 254]))
+    );
 
     let mut raw = [0u8; CONFIG_BLOCK_LEN];
     cfg.encode(MAC_A, true, &mut raw);
@@ -137,7 +161,10 @@ fn config_routing_and_blocks_roundtrip() {
     assert_eq!(u16::from_le_bytes([sraw[0], sraw[1]]), 32);
     assert_eq!(u16::from_le_bytes([sraw[2], sraw[3]]), 0x0413);
     assert_eq!(u32::from_le_bytes([sraw[4], sraw[5], sraw[6], sraw[7]]), 11);
-    assert_eq!(u32::from_le_bytes([sraw[20], sraw[21], sraw[22], sraw[23]]), 3);
+    assert_eq!(
+        u32::from_le_bytes([sraw[20], sraw[21], sraw[22], sraw[23]]),
+        3
+    );
 }
 
 #[test]
@@ -150,7 +177,10 @@ fn arp_cache_lru_midnight_and_04b_refresh() {
     assert_eq!(arp.lookup([192, 0, 2, 11], 10), Some([0x02, 0, 0, 0, 0, 1]));
     arp.learn([192, 0, 2, 99], [0x02, 0, 0, 0, 0, 99], 20);
     assert_eq!(arp.lookup([192, 0, 2, 11], 20), None);
-    assert_eq!(arp.lookup([192, 0, 2, 99], 20), Some([0x02, 0, 0, 0, 0, 99]));
+    assert_eq!(
+        arp.lookup([192, 0, 2, 99], 20),
+        Some([0x02, 0, 0, 0, 0, 99])
+    );
 
     // Midnight rollover & expiry
     arp.clear();
@@ -203,7 +233,16 @@ fn icmp_echo_reply_and_queue() {
     assert!(icmp.pop().is_none());
 
     // Build Echo Request
-    let m = IcmpState::build_echo_request(&mut out, &MAC_A, &MAC_B, IP_A, IP_B, 0x464e, 1, ICMP_MAX_PAYLOAD);
+    let m = IcmpState::build_echo_request(
+        &mut out,
+        &MAC_A,
+        &MAC_B,
+        IP_A,
+        IP_B,
+        0x464e,
+        1,
+        ICMP_MAX_PAYLOAD,
+    );
     assert_eq!(m, 34 + 8 + ICMP_MAX_PAYLOAD);
     assert_eq!(out[34], 8);
 }
@@ -251,19 +290,46 @@ fn udp_four_sockets_cap_shortbuf_and_purge() {
         b
     };
 
-    assert!(udp.enqueue(&seg(1111, 213, b"one"), [10, 0, 0, 5], &mut pool, &mut drops));
-    assert!(udp.enqueue(&seg(2222, 213, b"two"), [10, 0, 0, 6], &mut pool, &mut drops));
-    assert!(udp.enqueue(&seg(3333, 213, b"three"), [10, 0, 0, 7], &mut pool, &mut drops));
+    assert!(udp.enqueue(
+        &seg(1111, 213, b"one"),
+        [10, 0, 0, 5],
+        &mut pool,
+        &mut drops
+    ));
+    assert!(udp.enqueue(
+        &seg(2222, 213, b"two"),
+        [10, 0, 0, 6],
+        &mut pool,
+        &mut drops
+    ));
+    assert!(udp.enqueue(
+        &seg(3333, 213, b"three"),
+        [10, 0, 0, 7],
+        &mut pool,
+        &mut drops
+    ));
     assert_eq!(drops, 1);
 
     let mut dst = [0u8; 2];
-    assert_eq!(udp.pop_into(1, h1, &mut dst, &mut pool), Err((ERR_SHORTBUF, 3)));
+    assert_eq!(
+        udp.pop_into(1, h1, &mut dst, &mut pool),
+        Err((ERR_SHORTBUF, 3))
+    );
     let mut dst = [0u8; 16];
     let (n, sp, sip) = udp.pop_into(1, h1, &mut dst, &mut pool).unwrap();
-    assert_eq!((&dst[..n as usize], sp, sip), (b"one".as_slice(), 1111, [10, 0, 0, 5]));
+    assert_eq!(
+        (&dst[..n as usize], sp, sip),
+        (b"one".as_slice(), 1111, [10, 0, 0, 5])
+    );
     let (n, sp, sip) = udp.pop_into(1, h1, &mut dst, &mut pool).unwrap();
-    assert_eq!((&dst[..n as usize], sp, sip), (b"two".as_slice(), 2222, [10, 0, 0, 6]));
-    assert_eq!(udp.pop_into(1, h1, &mut dst, &mut pool), Err((ERR_WOULDBLOCK, 0)));
+    assert_eq!(
+        (&dst[..n as usize], sp, sip),
+        (b"two".as_slice(), 2222, [10, 0, 0, 6])
+    );
+    assert_eq!(
+        udp.pop_into(1, h1, &mut dst, &mut pool),
+        Err((ERR_WOULDBLOCK, 0))
+    );
 
     assert!(udp.enqueue(&seg(67, 68, b"dhcp"), IP_B, &mut pool, &mut drops));
     assert_eq!(udp.close(2, h2, &mut pool), ERR_OK);
@@ -287,13 +353,32 @@ fn tcp_pipeline_fast_rtx_server_and_four_streams() {
     let mut out = [0u8; 1514];
 
     // 1. Client connect + MSS=1460 option
-    assert_eq!(s.tcp.connect_start_or_poll(2, 0, 8022, IP_B, &s.cfg, 1), Err(ERR_WOULDBLOCK));
+    assert_eq!(
+        s.tcp.connect_start_or_poll(2, 0, 8022, IP_B, &s.cfg, 1),
+        Err(ERR_WOULDBLOCK)
+    );
     let (n, _) = s.step(false, 1, &[], &mut upool, &mut tpool, &mut out);
     assert!(n >= 58 && out[47] == 0x02 && out[46] == 0x60); // SYN + MSS option
-    assert_eq!(&out[54..58], &[2, 4, (TCP_MSS >> 8) as u8, (TCP_MSS & 0xff) as u8]);
+    assert_eq!(
+        &out[54..58],
+        &[2, 4, (TCP_MSS >> 8) as u8, (TCP_MSS & 0xff) as u8]
+    );
     let cport = word(&out[34..36]);
     let iss = crate::wire::long(&out[38..42]);
-    let synack = make_tcp_frame(MAC_B, MAC_A, IP_B, IP_A, 8022, cport, 500, iss + 1, 0x12, 8192, &[2, 4, 5, 0xb4], &[]);
+    let synack = make_tcp_frame(
+        MAC_B,
+        MAC_A,
+        IP_B,
+        IP_A,
+        8022,
+        cport,
+        500,
+        iss + 1,
+        0x12,
+        8192,
+        &[2, 4, 5, 0xb4],
+        &[],
+    );
     let (n, _) = s.step(false, 2, &synack, &mut upool, &mut tpool, &mut out);
     assert!(n >= 54 && out[47] == 0x10);
     let h0 = s.tcp.finish_connect_poll(0).unwrap();
@@ -305,14 +390,35 @@ fn tcp_pipeline_fast_rtx_server_and_four_streams() {
     assert_eq!(n1, 54 + 1460);
     assert!(more1);
     let seq1 = crate::wire::long(&out[38..42]);
-    let (n2, more2) = s.tcp.drive_tx(3, &s.cfg, &mut s.arp, &s.mac, &tpool, &mut out, &mut s.stats);
+    let (n2, more2) = s.tcp.drive_tx(
+        3,
+        &s.cfg,
+        &mut s.arp,
+        &s.mac,
+        &tpool,
+        &mut out,
+        &mut s.stats,
+    );
     assert_eq!(n2, 54 + 1460);
     assert!(!more2);
     assert_eq!(crate::wire::long(&out[38..42]), seq1 + 1460);
     assert_eq!(s.tcp.streams[0].in_flight, 2920);
 
     // 3. 3 duplicate ACKs -> immediate fast retransmit of seq1 without waiting for RTO!
-    let dup = make_tcp_frame(MAC_B, MAC_A, IP_B, IP_A, 8022, cport, 501, seq1, 0x10, 8192, &[], &[]);
+    let dup = make_tcp_frame(
+        MAC_B,
+        MAC_A,
+        IP_B,
+        IP_A,
+        8022,
+        cport,
+        501,
+        seq1,
+        0x10,
+        8192,
+        &[],
+        &[],
+    );
     for _ in 0..3 {
         let _ = s.step(false, 4, &dup, &mut upool, &mut tpool, &mut out);
     }
@@ -320,16 +426,55 @@ fn tcp_pipeline_fast_rtx_server_and_four_streams() {
     assert_eq!(crate::wire::long(&out[38..42]), seq1);
 
     // 4. Ack all 2920 B, verify delayed peer FIN in Phase::Done
-    let ack_all = make_tcp_frame(MAC_B, MAC_A, IP_B, IP_A, 8022, cport, 501, seq1 + 2920, 0x10, 8192, &[], &[]);
+    let ack_all = make_tcp_frame(
+        MAC_B,
+        MAC_A,
+        IP_B,
+        IP_A,
+        8022,
+        cport,
+        501,
+        seq1 + 2920,
+        0x10,
+        8192,
+        &[],
+        &[],
+    );
     let _ = s.step(false, 5, &ack_all, &mut upool, &mut tpool, &mut out);
     assert_eq!(s.tcp.close_handle(2, h0), ERR_WOULDBLOCK);
     let (n, _) = s.step(false, 6, &[], &mut upool, &mut tpool, &mut out);
     assert!(n >= 54 && out[47] == 0x11); // FIN
-    let fin_ack = make_tcp_frame(MAC_B, MAC_A, IP_B, IP_A, 8022, cport, 501, seq1 + 2921, 0x10, 8192, &[], &[]);
+    let fin_ack = make_tcp_frame(
+        MAC_B,
+        MAC_A,
+        IP_B,
+        IP_A,
+        8022,
+        cport,
+        501,
+        seq1 + 2921,
+        0x10,
+        8192,
+        &[],
+        &[],
+    );
     let _ = s.step(false, 7, &fin_ack, &mut upool, &mut tpool, &mut out);
     assert_eq!(s.tcp.streams[0].phase, Phase::Done);
     assert_eq!(s.tcp.finish_close_poll(2, h0), ERR_WOULDBLOCK); // still waiting for peer FIN
-    let peer_fin = make_tcp_frame(MAC_B, MAC_A, IP_B, IP_A, 8022, cport, 501, seq1 + 2921, 0x11, 8192, &[], &[]);
+    let peer_fin = make_tcp_frame(
+        MAC_B,
+        MAC_A,
+        IP_B,
+        IP_A,
+        8022,
+        cport,
+        501,
+        seq1 + 2921,
+        0x11,
+        8192,
+        &[],
+        &[],
+    );
     let (n, _) = s.step(false, 8, &peer_fin, &mut upool, &mut tpool, &mut out);
     assert!(n >= 54 && out[47] == 0x10);
     assert_eq!(s.tcp.finish_close_poll(2, h0), ERR_OK);
@@ -337,12 +482,38 @@ fn tcp_pipeline_fast_rtx_server_and_four_streams() {
     // 5. Passive TCP server LISTEN/ACCEPT holds no slot until SYN
     let lh = s.tcp.listen(2, 8023).unwrap();
     assert_eq!(s.tcp.active_stream_count(), 0);
-    let syn = make_tcp_frame(MAC_B, MAC_A, IP_B, IP_A, 40000, 8023, 700, 0, 0x02, 4096, &[], &[]);
+    let syn = make_tcp_frame(
+        MAC_B,
+        MAC_A,
+        IP_B,
+        IP_A,
+        40000,
+        8023,
+        700,
+        0,
+        0x02,
+        4096,
+        &[],
+        &[],
+    );
     let (n, _) = s.step(false, 9, &syn, &mut upool, &mut tpool, &mut out);
     assert!(n >= 54 && out[47] == 0x12);
     let srv_iss = crate::wire::long(&out[38..42]);
     assert_eq!(s.tcp.accept(2, lh), Err(ERR_WOULDBLOCK));
-    let hs_ack = make_tcp_frame(MAC_B, MAC_A, IP_B, IP_A, 40000, 8023, 701, srv_iss + 1, 0x10, 4096, &[], &[]);
+    let hs_ack = make_tcp_frame(
+        MAC_B,
+        MAC_A,
+        IP_B,
+        IP_A,
+        40000,
+        8023,
+        701,
+        srv_iss + 1,
+        0x10,
+        4096,
+        &[],
+        &[],
+    );
     let _ = s.step(false, 10, &hs_ack, &mut upool, &mut tpool, &mut out);
     let (sh, pp, pip) = s.tcp.accept(2, lh).unwrap();
     assert_eq!((pp, pip), (40000, IP_B));
@@ -350,16 +521,55 @@ fn tcp_pipeline_fast_rtx_server_and_four_streams() {
     // 6. Circular RX ring wraparound on slot 0 (2920 B)
     let mut seq_in = 701u32;
     let part1 = vec![0x11u8; 2000];
-    let f1 = make_tcp_frame(MAC_B, MAC_A, IP_B, IP_A, 40000, 8023, seq_in, srv_iss + 1, 0x18, 4096, &[], &part1[..1000]);
+    let f1 = make_tcp_frame(
+        MAC_B,
+        MAC_A,
+        IP_B,
+        IP_A,
+        40000,
+        8023,
+        seq_in,
+        srv_iss + 1,
+        0x18,
+        4096,
+        &[],
+        &part1[..1000],
+    );
     let _ = s.step(false, 11, &f1, &mut upool, &mut tpool, &mut out);
     seq_in += 1000;
-    let f2 = make_tcp_frame(MAC_B, MAC_A, IP_B, IP_A, 40000, 8023, seq_in, srv_iss + 1, 0x18, 4096, &[], &part1[1000..]);
+    let f2 = make_tcp_frame(
+        MAC_B,
+        MAC_A,
+        IP_B,
+        IP_A,
+        40000,
+        8023,
+        seq_in,
+        srv_iss + 1,
+        0x18,
+        4096,
+        &[],
+        &part1[1000..],
+    );
     let _ = s.step(false, 12, &f2, &mut upool, &mut tpool, &mut out);
     seq_in += 1000;
     let mut rbuf = [0u8; 1500];
     assert_eq!(s.tcp.recv_data(2, sh, &mut rbuf, &tpool), Ok(1500));
     let part2 = vec![0x22u8; 1200];
-    let f3 = make_tcp_frame(MAC_B, MAC_A, IP_B, IP_A, 40000, 8023, seq_in, srv_iss + 1, 0x18, 4096, &[], &part2);
+    let f3 = make_tcp_frame(
+        MAC_B,
+        MAC_A,
+        IP_B,
+        IP_A,
+        40000,
+        8023,
+        seq_in,
+        srv_iss + 1,
+        0x18,
+        4096,
+        &[],
+        &part2,
+    );
     let _ = s.step(false, 13, &f3, &mut upool, &mut tpool, &mut out);
     let mut rbuf2 = [0u8; 1700];
     assert_eq!(s.tcp.recv_data(2, sh, &mut rbuf2, &tpool), Ok(1700));
@@ -370,9 +580,20 @@ fn tcp_pipeline_fast_rtx_server_and_four_streams() {
     let _ = s.tcp.connect_start_or_poll(2, 0, 9001, IP_B, &s.cfg, 14);
     let _ = s.tcp.connect_start_or_poll(2, 0, 9002, IP_B, &s.cfg, 14);
     let _ = s.tcp.connect_start_or_poll(2, 0, 9003, IP_B, &s.cfg, 14);
-    assert_eq!(s.tcp.connect_start_or_poll(2, 0, 9004, IP_B, &s.cfg, 14), Err(ERR_EXHAUSTED));
+    assert_eq!(
+        s.tcp.connect_start_or_poll(2, 0, 9004, IP_B, &s.cfg, 14),
+        Err(ERR_EXHAUSTED)
+    );
     assert!(s.tcp.abort_prepare(2, sh).is_some());
-    let (rst_n, _) = s.tcp.drive_tx(15, &s.cfg, &mut s.arp, &s.mac, &tpool, &mut out, &mut s.stats);
+    let (rst_n, _) = s.tcp.drive_tx(
+        15,
+        &s.cfg,
+        &mut s.arp,
+        &s.mac,
+        &tpool,
+        &mut out,
+        &mut s.stats,
+    );
     assert!(rst_n >= 54 && out[47] == 0x14);
     assert_eq!(s.tcp.close_handle(2, lh), ERR_OK);
     let _ = TCP_TIERS;
@@ -386,7 +607,14 @@ fn dhcp_dns_ftp_codecs() {
     let n = build_request(&mut buf, DHCPDISCOVER, 0x12345678, &MAC_A, None, None);
     assert_eq!(n, 300);
     assert_eq!(&buf[236..240], &DHCP_MAGIC);
-    let r = build_request(&mut buf, DHCPREQUEST, 0x12345678, &MAC_A, Some([10, 0, 0, 42]), Some([10, 0, 0, 1]));
+    let r = build_request(
+        &mut buf,
+        DHCPREQUEST,
+        0x12345678,
+        &MAC_A,
+        Some([10, 0, 0, 42]),
+        Some([10, 0, 0, 1]),
+    );
     assert_eq!(r, 300);
 
     let mut reply = [0u8; 300];
@@ -398,12 +626,8 @@ fn dhcp_dns_ftp_codecs() {
     reply[28..34].copy_from_slice(&MAC_A);
     reply[236..240].copy_from_slice(&DHCP_MAGIC);
     let opts = [
-        53, 1, DHCPOFFER,
-        1, 4, 255, 255, 255, 0,
-        3, 4, 10, 0, 0, 1,
-        6, 8, 8, 8, 8, 8, 1, 1, 1, 1,
-        54, 4, 10, 0, 0, 1,
-        255,
+        53, 1, DHCPOFFER, 1, 4, 255, 255, 255, 0, 3, 4, 10, 0, 0, 1, 6, 8, 8, 8, 8, 8, 1, 1, 1, 1,
+        54, 4, 10, 0, 0, 1, 255,
     ];
     reply[240..240 + opts.len()].copy_from_slice(&opts);
     let off = parse_reply(&reply, 0x12345678, &MAC_A).unwrap();
@@ -414,7 +638,10 @@ fn dhcp_dns_ftp_codecs() {
     assert_eq!(off.dns2, [1, 1, 1, 1]);
     assert_eq!(off.msg_type, DHCPOFFER);
     reply[242] = DHCPACK;
-    assert_eq!(parse_reply(&reply, 0x12345678, &MAC_A).unwrap().msg_type, DHCPACK);
+    assert_eq!(
+        parse_reply(&reply, 0x12345678, &MAC_A).unwrap().msg_type,
+        DHCPACK
+    );
 
     // DNS query + compressed pointer response + RCODE error rejection
     let mut q = [0u8; 64];
@@ -430,8 +657,14 @@ fn dhcp_dns_ftp_codecs() {
     assert_eq!(parse_a_record(&resp, 0xabcd), None);
 
     // FTP helpers
-    assert_eq!(parse_code(b"227 Entering Passive Mode (192,0,2,1,195,149)"), Some(227));
-    assert_eq!(parse_pasv(b"227 Entering Passive Mode (192,0,2,1,195,149)"), Some(([192, 0, 2, 1], 50069)));
+    assert_eq!(
+        parse_code(b"227 Entering Passive Mode (192,0,2,1,195,149)"),
+        Some(227)
+    );
+    assert_eq!(
+        parse_pasv(b"227 Entering Passive Mode (192,0,2,1,195,149)"),
+        Some(([192, 0, 2, 1], 50069))
+    );
     assert_eq!(parse_ipv4(b"192.168.1.42"), Some([192, 168, 1, 42]));
     assert_eq!(parse_ipv4(b"256.0.0.1"), None);
     let _ = build_arp;

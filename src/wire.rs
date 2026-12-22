@@ -132,8 +132,12 @@ pub fn parse_ipv4<'a>(
                 && word(&body[4..]) as usize == body.len()
                 && (word(&body[6..]) == 0 || transport_cksum(ip) == 0)
         }
-        PROTO_TCP => dst_ip == my_ip && my_ip != [0; 4] && body.len() >= 20 && transport_cksum(ip) == 0,
-        PROTO_ICMP => dst_ip == my_ip && my_ip != [0; 4] && body.len() >= 8 && crate::checksum(body) == 0,
+        PROTO_TCP => {
+            dst_ip == my_ip && my_ip != [0; 4] && body.len() >= 20 && transport_cksum(ip) == 0
+        }
+        PROTO_ICMP => {
+            dst_ip == my_ip && my_ip != [0; 4] && body.len() >= 8 && crate::checksum(body) == 0
+        }
         _ => false,
     };
     if !valid {

@@ -2,7 +2,9 @@ use crate::arp::ArpCache;
 use crate::config::{NetConfig, NextHop, Stats};
 use crate::elapsed;
 use crate::wire::{build_arp, build_ipv4, long, put, write32, Frame, PROTO_TCP};
-use crate::{ERR_BADARG, ERR_BADHANDLE, ERR_CLOSED, ERR_DUPLICATE, ERR_EXHAUSTED, ERR_OK, ERR_WOULDBLOCK};
+use crate::{
+    ERR_BADARG, ERR_BADHANDLE, ERR_CLOSED, ERR_DUPLICATE, ERR_EXHAUSTED, ERR_OK, ERR_WOULDBLOCK,
+};
 
 pub const TCP_STREAMS: usize = 4;
 pub const TCP_LISTENERS: usize = 2;
@@ -184,7 +186,10 @@ impl TcpState {
     }
 
     pub fn active_stream_count(&self) -> u8 {
-        self.streams.iter().filter(|s| s.phase != Phase::Free && s.public).count() as u8
+        self.streams
+            .iter()
+            .filter(|s| s.phase != Phase::Free && s.public)
+            .count() as u8
     }
 
     pub fn active_mask(&self) -> u16 {
@@ -208,7 +213,9 @@ impl TcpState {
     }
 
     pub fn owner_has_open(&self, owner: u16) -> bool {
-        self.streams.iter().any(|s| s.owner == owner && s.phase != Phase::Free)
+        self.streams
+            .iter()
+            .any(|s| s.owner == owner && s.phase != Phase::Free)
             || self.listeners.iter().any(|l| l.owner == owner)
     }
 
@@ -216,9 +223,9 @@ impl TcpState {
         if owner == 0 || handle == 0 || handle & 0x8000 != 0 {
             return None;
         }
-        self.streams
-            .iter()
-            .position(|s| s.phase != Phase::Free && s.owner == owner && s.handle == handle && s.claimed)
+        self.streams.iter().position(|s| {
+            s.phase != Phase::Free && s.owner == owner && s.handle == handle && s.claimed
+        })
     }
 
     pub fn find_listener(&self, owner: u16, handle: u16) -> Option<usize> {
@@ -256,7 +263,11 @@ impl TcpState {
         if port == 0 {
             return Err(ERR_BADARG);
         }
-        if self.listeners.iter().any(|l| l.owner != 0 && l.port == port) {
+        if self
+            .listeners
+            .iter()
+            .any(|l| l.owner != 0 && l.port == port)
+        {
             return Err(ERR_DUPLICATE);
         }
         let slot = match self.listeners.iter().position(|l| l.owner == 0) {
@@ -555,8 +566,10 @@ impl TcpState {
             return None;
         }
         let slot = self.find_stream(owner, handle)?;
-        if matches!(self.streams[slot].phase, Phase::Syn | Phase::SynAck | Phase::Data | Phase::Fin)
-            && self.streams[slot].peer_mac != [0; 6]
+        if matches!(
+            self.streams[slot].phase,
+            Phase::Syn | Phase::SynAck | Phase::Data | Phase::Fin
+        ) && self.streams[slot].peer_mac != [0; 6]
         {
             self.streams[slot].send_rst = true;
             Some(slot)
@@ -610,7 +623,18 @@ impl TcpState {
                 && s.peer_port == sport
                 && s.local_port == dport
         }) {
-            self.process_segment(slot, flags, seq, ack, win, &seg[20..hdr_len], payload, now, pool, stats);
+            self.process_segment(
+                slot,
+                flags,
+                seq,
+                ack,
+                win,
+                &seg[20..hdr_len],
+                payload,
+                now,
+                pool,
+                stats,
+            );
             return true;
         }
 
@@ -738,11 +762,13 @@ impl TcpState {
                     }
                 }
                 if !payload.is_empty() || flags & 1 != 0 {
-                    if !s.public && (s.rx_len as usize + payload.len()) > crate::health::HEALTH_LEN {
+                    if !s.public && (s.rx_len as usize + payload.len()) > crate::health::HEALTH_LEN
+                    {
                         s.phase = Phase::Failed;
                         return;
                     }
-                    let wrote = Self::accept_rx_data(s, slot, payload, flags & 1 != 0, rx_cap, pool);
+                    let wrote =
+                        Self::accept_rx_data(s, slot, payload, flags & 1 != 0, rx_cap, pool);
                     if !s.public && wrote {
                         let end = s.rx_len as usize;
                         if end == crate::health::HEALTH_LEN && s.tx_len == 0 {
@@ -765,9 +791,7 @@ impl TcpState {
                 }
                 let _ = now;
             }
-            Phase::Fin
-                if flags & 3 == 1 && seq == s.ack && ack == s.seq && !s.peer_fin =>
-            {
+            Phase::Fin if flags & 3 == 1 && seq == s.ack && ack == s.seq && !s.peer_fin => {
                 s.peer_fin = true;
                 s.ack = s.ack.wrapping_add(1);
                 s.pending_ack = true;
@@ -836,9 +860,8 @@ impl TcpState {
             let len = self.drive_slot(slot, now, cfg, arp, my_mac, pool, out, stats);
             if len > 0 {
                 let s = &self.streams[slot];
-                let more = s.phase == Phase::Data
-                    && s.tx_len > s.in_flight
-                    && s.in_flight < s.peer_win;
+                let more =
+                    s.phase == Phase::Data && s.tx_len > s.in_flight && s.in_flight < s.peer_win;
                 return (len, more);
             }
         }
@@ -871,7 +894,21 @@ impl TcpState {
             let seq = s.seq.wrapping_add(s.in_flight as u32);
             let ack = s.ack;
             s.clear();
-            return build_tcp_hdr(out, my_mac, &pmac, cfg.local_ip, pip, lport, pport, seq, ack, 0x14, 0, &[], 0);
+            return build_tcp_hdr(
+                out,
+                my_mac,
+                &pmac,
+                cfg.local_ip,
+                pip,
+                lport,
+                pport,
+                seq,
+                ack,
+                0x14,
+                0,
+                &[],
+                0,
+            );
         }
         if s.phase == Phase::Arp {
             if let Some(NextHop::Unicast(hop)) = cfg.next_hop(s.peer_ip) {
@@ -881,7 +918,8 @@ impl TcpState {
                     s.retries = 0;
                     stats.arp_hits = stats.arp_hits.wrapping_add(1);
                 } else {
-                    if s.retries > 0 && elapsed(now, s.last_tx) < (TCP_RTO_BASE << (s.retries - 1)) {
+                    if s.retries > 0 && elapsed(now, s.last_tx) < (TCP_RTO_BASE << (s.retries - 1))
+                    {
                         return 0;
                     }
                     if s.retries >= TCP_MAX_RETRIES {
@@ -938,8 +976,19 @@ impl TcpState {
             out[54..54 + n].copy_from_slice(&pool[base..base + n]);
             update_win_timer(s, adv, now);
             return build_tcp_hdr(
-                out, my_mac, &s.peer_mac, cfg.local_ip, s.peer_ip,
-                s.local_port, s.peer_port, s.seq, s.ack, 0x18, adv, &[], n,
+                out,
+                my_mac,
+                &s.peer_mac,
+                cfg.local_ip,
+                s.peer_ip,
+                s.local_port,
+                s.peer_port,
+                s.seq,
+                s.ack,
+                0x18,
+                adv,
+                &[],
+                n,
             );
         }
 
@@ -961,8 +1010,19 @@ impl TcpState {
                 s.pending_ack = false;
                 update_win_timer(s, adv, now);
                 return build_tcp_hdr(
-                    out, my_mac, &s.peer_mac, cfg.local_ip, s.peer_ip,
-                    s.local_port, s.peer_port, seq, s.ack, 0x18, adv, &[], avail,
+                    out,
+                    my_mac,
+                    &s.peer_mac,
+                    cfg.local_ip,
+                    s.peer_ip,
+                    s.local_port,
+                    s.peer_port,
+                    seq,
+                    s.ack,
+                    0x18,
+                    adv,
+                    &[],
+                    avail,
                 );
             }
         }
@@ -983,8 +1043,19 @@ impl TcpState {
             };
             update_win_timer(s, adv, now);
             return build_tcp_hdr(
-                out, my_mac, &s.peer_mac, cfg.local_ip, s.peer_ip,
-                s.local_port, s.peer_port, s.seq.wrapping_add(skip), s.ack, 0x10, adv, &[], 0,
+                out,
+                my_mac,
+                &s.peer_mac,
+                cfg.local_ip,
+                s.peer_ip,
+                s.local_port,
+                s.peer_port,
+                s.seq.wrapping_add(skip),
+                s.ack,
+                0x10,
+                adv,
+                &[],
+                0,
             );
         }
 
@@ -1012,12 +1083,34 @@ impl TcpState {
         let mss_opt = [2, 4, (TCP_MSS >> 8) as u8, (TCP_MSS & 0xff) as u8];
         match s.phase {
             Phase::Syn => build_tcp_hdr(
-                out, my_mac, &s.peer_mac, cfg.local_ip, s.peer_ip,
-                s.local_port, s.peer_port, s.seq, 0, 0x02, adv, &mss_opt, 0,
+                out,
+                my_mac,
+                &s.peer_mac,
+                cfg.local_ip,
+                s.peer_ip,
+                s.local_port,
+                s.peer_port,
+                s.seq,
+                0,
+                0x02,
+                adv,
+                &mss_opt,
+                0,
             ),
             Phase::SynAck => build_tcp_hdr(
-                out, my_mac, &s.peer_mac, cfg.local_ip, s.peer_ip,
-                s.local_port, s.peer_port, s.seq, s.ack, 0x12, adv, &mss_opt, 0,
+                out,
+                my_mac,
+                &s.peer_mac,
+                cfg.local_ip,
+                s.peer_ip,
+                s.local_port,
+                s.peer_port,
+                s.seq,
+                s.ack,
+                0x12,
+                adv,
+                &mss_opt,
+                0,
             ),
             Phase::Data => {
                 let n = (s.in_flight as usize).min(s.peer_mss as usize);
@@ -1025,13 +1118,35 @@ impl TcpState {
                 out[54..54 + n].copy_from_slice(&pool[base..base + n]);
                 update_win_timer(s, adv, now);
                 build_tcp_hdr(
-                    out, my_mac, &s.peer_mac, cfg.local_ip, s.peer_ip,
-                    s.local_port, s.peer_port, s.seq, s.ack, 0x18, adv, &[], n,
+                    out,
+                    my_mac,
+                    &s.peer_mac,
+                    cfg.local_ip,
+                    s.peer_ip,
+                    s.local_port,
+                    s.peer_port,
+                    s.seq,
+                    s.ack,
+                    0x18,
+                    adv,
+                    &[],
+                    n,
                 )
             }
             Phase::Fin => build_tcp_hdr(
-                out, my_mac, &s.peer_mac, cfg.local_ip, s.peer_ip,
-                s.local_port, s.peer_port, s.seq, s.ack, 0x11, adv, &[], 0,
+                out,
+                my_mac,
+                &s.peer_mac,
+                cfg.local_ip,
+                s.peer_ip,
+                s.local_port,
+                s.peer_port,
+                s.seq,
+                s.ack,
+                0x11,
+                adv,
+                &[],
+                0,
             ),
             _ => 0,
         }
@@ -1114,5 +1229,13 @@ fn build_tcp_hdr(
     if !opts.is_empty() {
         t[20..20 + opts.len()].copy_from_slice(opts);
     }
-    build_ipv4(out, my_mac, dst_mac, src_ip, dst_ip, PROTO_TCP, hdr_len + payload_len)
+    build_ipv4(
+        out,
+        my_mac,
+        dst_mac,
+        src_ip,
+        dst_ip,
+        PROTO_TCP,
+        hdr_len + payload_len,
+    )
 }

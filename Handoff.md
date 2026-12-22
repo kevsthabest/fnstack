@@ -470,20 +470,30 @@ Branch: `feat/fnstack-v2-default-stack`.
 | `FNPROBE.COM` | 1,113 B | transient (unchanged from v1) | `6d40b45c626258c871808b024ec670ab58ee55db8b709f8cecad50ec0341bdc1` |
 | `FNTIME.COM` | 2,140 B | transient (unchanged from v1) | `dacab7ee2764dfed1ad8d71aee26ead47607c47dd663407149471aa2ec61264d` |
 | `FNDHCP.COM` | 5,374 B | transient (0 B resident) | `9a2b010aa457defbb838f7758bac052287184b5f863fa4cdc284f00b8273cc2c` |
-| `FNPING.COM` | 2,458 B | transient (0 B resident) | `76ddd3e08433aa2a86feaa41d8f88fa591ea22a2f276211e511c13f1d8e768cd` |
+| `FNPING.COM` | 2,604 B | transient (0 B resident; supports `gw`) | `275b1baec6da133bc6a0544880a368d4f14e3da36ccd54cb1f5cbd270c79c2b8` |
 | `FNDNS.COM` | 3,650 B | transient (0 B resident) | `d902be869158fc386ea9aed8d9ee2977ec25c45e398bc476ddf1579a3f08b36c` |
 | `FNFTP.COM` | 6,002 B | transient (0 B resident) | `72e2ab81c9bb3a8c15ddda732e867066b89c92499d1785f74402be9cf901c551` |
+| `bench/RUNFN2.BAT` | 1,963 B | CRLF Option 6 runner (`C:\FN2`) | `2188099ddf0e3d92adf829728693c524032b5b3c723fda4209d3327380a3bc64` |
 
 ### Offline verification (`offline-tested`)
 
-- `cargo test --lib`: **8/8 passed** (pre-PR, same Rust sources).
+- `cargo fmt --check`: **exit 0** (`src/dos_rt.rs` formatted).
+- `cargo test --lib`: **8/8 passed**.
 - `python3 tests/test_v2.py`: **8/8 passed** (real `.COM` binaries in Unicorn
-  2.1.4: DHCP + GARP + `MTCP.CFG`, ICMP ping + auto-reply, DNS routed query +
-  pointer compression, 4-socket UDP + bcast/mcast, passive TCP server
-  LISTEN/ACCEPT/INFO/ABORT, FTP GET + 4 concurrent TCP streams, `FNUPPER`
-  pipelined 8,760 B + 3-dup-ACK fast retransmit, `configure.py` patching).
+  2.1.4: DHCP + GARP + `MTCP.CFG`, ICMP ping + `FNPING gw 1` + auto-reply, DNS
+  routed query + pointer compression, 4-socket UDP + bcast/mcast, passive TCP
+  server LISTEN/ACCEPT/INFO/ABORT, FTP GET + 4 concurrent TCP streams,
+  `FNUPPER` pipelined 8,760 B + 3-dup-ACK fast retransmit, `configure.py`
+  patching).
+- `python3 tests/test_fnipx_interop.py --fnipx ../fnipx/FNIPX.COM` (real
+  `FNIPX.COM` `21641dd3fc7e6f9145b066418ad23c0e6f6ca98f6cc89892baa361e217177a89`
+  from `fnipx` `c264f25`): **2/2 passed** on both `FNSTACK.COM` (low) and
+  `FNUPPER.COM` (UMB) covering registration, `7A00h`/`0009h`, Listen ECB +
+  deferred ESR delivery, Send ECB `src_node` rewrite, concurrent v2 dynamic
+  consumer (`UDP` + `ICMP`), and suppressed-ACK failure cleanup.
 - `python3 -u tests/emulate.py` (low) and `python3 -u tests/emulate.py --upper`:
-  **both exited 0** (all 13 PASS lines including window suppression /
+  **both exited 0** (all 4 TSR `.COM` binaries bit-identical after the
+  `FNPING`-only edit; all 13 PASS lines including window suppression /
   `+3/+9/+18` re-advertisement / receive-progress cancel, ARP traffic refresh /
   foreign-source rejection / timer-pass learning, and D4 `outer_sti` boundary
   latch for both IF=1 and IF=0 callers).
@@ -496,13 +506,18 @@ Branch: `feat/fnstack-v2-default-stack`.
 - `gcc -x c -fsyntax-only -Wall -Wextra -Iinclude` with `_Static_assert` on
   `include/fnstack.h` (`sizeof(fnstack_req_t)==24`, `fnstack_config_t==36`,
   `fnstack_stats_t==32`): exit 0.
+- Offline GitHub Actions workflow added at `.github/workflows/ci.yml` with
+  bit-exact `.COM` reproducibility gate, pinned `fnipx` interop check, and
+  deterministic `FNSTACK-V2-REVIEW.zip` artifact upload.
 
 ### Physical hardware qualification (`unverified`)
 
 - **No DynaBook contact occurred.** Zero files were staged, no boot profiles or
   interlocks were touched, and no hardware workflows were dispatched.
-- Next step (requires owner go-ahead via coordinator): qualify `FNUPPER.COM` v2
-  + `FNIPX` + `FNDRIVE` on Option 6 (`MEM /C`, `S6CHECK /M`, live Wi-Fi DHCP via
-  `FNDHCP.COM`, `FNPING.COM`, `FNDNS.COM`, `FNFTP.COM`, IPX netplay, and future
-  AGENTD-over-`D724`/`D725` port).
+- Next step (requires owner go-ahead via coordinator): stage the isolated
+  `C:\FN2` Option 6 package via `dynabook-agentd` `client/fixed_package.py`
+  (`hardware/orders/fnstack2.json`), run `RUNFN2.BAT`, and collect `FN2.LOG`,
+  `MEM0.LOG`, `MEM1.LOG`, and `FN2LEASE.CFG`. Full combined `FNUPPER` +
+  `FNIPX` + `FNDRIVE` + live Wi-Fi play and AGENTD-over-`D724`/`D725` remain
+  subsequent steps.
 

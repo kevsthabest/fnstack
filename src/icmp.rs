@@ -126,6 +126,14 @@ impl IcmpState {
         put(&mut out[36..], 0);
         put(&mut out[38..], id);
         put(&mut out[40..], seq);
-        build_ipv4(out, my_mac, dst_mac, local_ip, dst_ip, PROTO_ICMP, 8 + payload_len)
+        build_ipv4(
+            out,
+            my_mac,
+            dst_mac,
+            local_ip,
+            dst_ip,
+            PROTO_ICMP,
+            8 + payload_len,
+        )
     }
 }

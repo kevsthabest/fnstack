@@ -13,7 +13,11 @@ fn tcp_connect(tok: u16, ip: [u8; 4], port: u16) -> Option<u16> {
     req.peer_port = port;
     req.peer_ip = ip;
     let (ax, _, handle, _, _) = d7(0xd720, tok, 0, &mut req as *mut Req24 as u16);
-    if ax == 0 { Some(handle) } else { None }
+    if ax == 0 {
+        Some(handle)
+    } else {
+        None
+    }
 }
 
 fn tcp_send_all(tok: u16, handle: u16, data: &[u8]) -> bool {
@@ -221,7 +225,10 @@ pub extern "C" fn rust_main() -> u32 {
                 }
             }
             tcp_close(tok, data);
-            if matches!(read_reply(tok, ctrl, &mut line), Some((226, _)) | Some((250, _))) {
+            if matches!(
+                read_reply(tok, ctrl, &mut line),
+                Some((226, _)) | Some((250, _))
+            ) {
                 exit_code = 0;
             }
         } else if is_get {
@@ -269,7 +276,12 @@ pub extern "C" fn rust_main() -> u32 {
             }
             unsafe { rt_close(fd as u32) };
             tcp_close(tok, data);
-            if write_ok && matches!(read_reply(tok, ctrl, &mut line), Some((226, _)) | Some((250, _))) {
+            if write_ok
+                && matches!(
+                    read_reply(tok, ctrl, &mut line),
+                    Some((226, _)) | Some((250, _))
+                )
+            {
                 puts(b"FTP GET OK\r\n");
                 exit_code = 0;
             }
@@ -315,7 +327,12 @@ pub extern "C" fn rust_main() -> u32 {
             }
             unsafe { rt_close(fd as u32) };
             tcp_close(tok, data);
-            if send_ok && matches!(read_reply(tok, ctrl, &mut line), Some((226, _)) | Some((250, _))) {
+            if send_ok
+                && matches!(
+                    read_reply(tok, ctrl, &mut line),
+                    Some((226, _)) | Some((250, _))
+                )
+            {
                 puts(b"FTP PUT OK\r\n");
                 exit_code = 0;
             }

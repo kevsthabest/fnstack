@@ -72,14 +72,7 @@ pub fn d7(ax: u16, bx: u16, cx: u16, si: u16) -> (u16, u16, u16, u16, u16) {
     let (mut obx, mut ocx, mut odx, mut osi) = (0u16, 0u16, 0u16, 0u16);
     let oax = unsafe {
         rt_int2f(
-            ax as u32,
-            bx as u32,
-            cx as u32,
-            si as u32,
-            &mut obx,
-            &mut ocx,
-            &mut odx,
-            &mut osi,
+            ax as u32, bx as u32, cx as u32, si as u32, &mut obx, &mut ocx, &mut odx, &mut osi,
         ) as u16
     };
     (oax, obx, ocx, odx, osi)
@@ -101,7 +94,11 @@ pub fn check_fnstack(need_caps: u16) -> bool {
 
 pub fn register_dyn() -> Option<u16> {
     let (ax, tok, _, _, _) = d7(0xd702, 0, 0, 0);
-    if ax == 0 && tok != 0 { Some(tok) } else { None }
+    if ax == 0 && tok != 0 {
+        Some(tok)
+    } else {
+        None
+    }
 }
 
 pub fn unregister(tok: u16) {
@@ -249,7 +246,11 @@ pub fn parse_ip(s: &[u8]) -> Option<[u8; 4]> {
         out[idx] = v as u8;
         idx += 1;
     }
-    if idx == 4 { Some(out) } else { None }
+    if idx == 4 {
+        Some(out)
+    } else {
+        None
+    }
 }
 
 pub fn append_bytes(dst: &mut [u8], pos: &mut usize, s: &[u8]) {
