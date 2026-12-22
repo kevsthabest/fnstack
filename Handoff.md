@@ -818,3 +818,22 @@ delta — plus the FNAGENTD speed suite for the before/after),
 then the diagnostics + matched-THROTTLE measurement step from
 the triage order. README still describes the Phase 0
 prototype; its refresh is a separate pending edit.
+
+### Fixed FN2 + FNAGENTD staged on hardware (2026-12-22)
+
+Staged through the running FNAGENTD (192.168.2.213) and
+hash-verified on-machine, all MATCH:
+- C:\FN2\FNUPPER.COM — 57d05e85… (F1/F2 fixed)
+- C:\FN2\FNSTACK.COM — 14e8288e… (F1/F2 fixed)
+- C:\FNAG\FNAGENTD.COM — 29af7f4c… (5840 B buffer build)
+The other FN2 package files are unchanged from the qualified
+set. The dynabook-agentd fnstack2.json manifest was re-pinned
+to the new hashes the same day. README refreshed to the v2.0
+state (PR merged).
+
+Ready to test: reboot, run C:\FN2\RUNFN2.BAT, launch
+C:\FNAG\FNAGENTD.COM. The run to collect: MEM picture vs the
+40,608 B UMB / 610 KiB conventional baseline (resident delta
+of the fixes), FN2_PASS stages, then the FNAGENTD speed suite
+against the 2026-12-22 before numbers (PUT ~41–47 KB/s,
+GET ~28–33 KB/s).
