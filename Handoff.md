@@ -615,3 +615,17 @@ AGENTD over FNSTACK v2.0 D724/D725 is hardware-proven for the
 core ferry verbs with zero mTCP involvement. Not yet covered
 on hardware: REBOOT/STICKY cycle, lockout under live fire,
 multi-hundred-KB transfers.
+
+### FNAGENTD stability/speed run — PASS, zero failures (2026-12-22)
+
+Same C:\FNAG setup as the qualification run, driven from
+LAZYDOG (log: fnagentd-src\fnag-test.log). Phase 1: 10 rapid
+connect/auth/HELLO/close cycles, 10/10 in 11.8 s (fresh listen
+per session holds up). Phase 2 size ladder, hash- and
+byte-verified both directions: 256 KiB PUT 41.2 KB/s / GET
+33.0 KB/s; 1 MiB PUT 45.7 KB/s / GET 31.2 KB/s. Phase 3
+endurance: 5 x 512 KiB PUT+HASH+GET round trips, all exact,
+PUT 41.2–46.6 KB/s, GET 28.0–33.3 KB/s, no degradation across
+rounds. Phase 4: 3 EXECs (jobs 2–4) all DONE exit=0 with exact
+OUT. Total ~6.4 MiB moved, TEST DONE fails=0. GET (stack TX)
+is the slower direction at ~31 KB/s vs PUT ~44 KB/s.
