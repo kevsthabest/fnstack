@@ -717,6 +717,86 @@ def test_7_tcp_pipeline():
     print(f"PASS 7: FNUPPER pipelined {len(total)} B transfer (max_in_flight={max_in_flight}, 3-dup-ACK fast rtx, exact SHA-256)")
 
 
+def _open_stream(e, sport=8022, win=8192):
+    assert e.api(0x02, 0, 2) == 0
+    e.u.mem_write(0x63100, pack("<HHHH4sHHHHI", 24, 0, 0, sport, PEER_IP, 0x300, 0x6300, 2920, 0, 0))
+    assert e.api(0x20, 2) == 0xFF06
+    e.inject(arp_pkt(2, PEER_MAC, PEER_IP, MAC, LOCAL_IP))
+    assert e.api(0x20, 2) == 0xFF06
+    syn = e.out[-1]
+    cport, _, iss = unpack("!HHI", syn[34:42])
+    e.inject(tcp_pkt(PEER_MAC, MAC, PEER_IP, LOCAL_IP, sport, cport, 500, iss + 1, 0x12, win=win, opts=bytes([2, 4, 5, 0xB4])))
+    assert e.api(0x20, 2) == 0
+    return cport, iss + 1, e.reg("CX")
+
+
+def _send(e, conn, data, sport=8022):
+    e.u.mem_write(0x63300, data)
+    e.u.mem_write(0x63100, pack("<HHHH4sHHHHI", 24, 0, 0, sport, PEER_IP, 0x300, 0x6300, len(data), 0, 0))
+    assert e.api(0x21, 2, conn) == 0
+    return unpack("<H", e.u.mem_read(0x63112, 2))[0]
+
+
+def _data_segs(e):
+    return [f for f in e.out if f[12:14] == b"\x08\x00" and f[23] == 6 and unpack("!H", f[16:18])[0] > 40]
+
+
+def test_9_partial_ack_no_instant_rtx():
+    # Regression (external review 2026-12-22, Finding 1): an ACK for the
+    # first of two pipelined segments must re-arm the RTO, not retransmit
+    # the remaining segment immediately and uncounted.
+    e = DosEmu("FNUPPER.COM", upper=True)
+    cport, base, conn = _open_stream(e)
+    data = bytes((i * 31 + 7) & 255 for i in range(2920))
+    e.out.clear()
+    assert _send(e, conn, data) == 2920
+    assert len(_data_segs(e)) == 2
+    rtx0 = e.get_stats()[6]
+    e.out.clear()
+    e.inject(tcp_pkt(PEER_MAC, MAC, PEER_IP, LOCAL_IP, 8022, cport, 501, base + 1460, 0x10, win=8192))
+    e.poll()
+    assert e.tick == 100, "test premise broken: ticks advanced during the partial-ACK step"
+    assert _data_segs(e) == [], "partial ACK triggered an immediate retransmission"
+    assert e.get_stats()[6] == rtx0, "an uncounted spurious retransmit occurred"
+    # The remaining segment must still retransmit once the RTO lapses.
+    # (clock_step only advances time for guest INT 2Fh calls, so write
+    # the BIOS tick directly, as the interop suite does.)
+    e.tick = (e.tick + 25) % 0x1800B0
+    e.u.mem_write(0x46C, pack("<I", e.tick))
+    e.poll()
+    e.poll()
+    rtx_segs = [f for f in _data_segs(e) if unpack("!I", f[38:42])[0] == base + 1460]
+    assert rtx_segs, "no RTO retransmission after the deadline lapsed"
+    assert e.get_stats()[6] == rtx0 + 1
+    print("PASS 9: partial ACK of a pipelined flight re-arms the RTO (no instant uncounted retransmit)")
+
+
+def test_10_window_update_not_dup_ack():
+    # Regression (external review 2026-12-22, Finding 2): ACKs that only
+    # grow the advertised window are not duplicates (RFC 5681) and must
+    # not accumulate toward fast retransmit; true duplicates still must.
+    e = DosEmu("FNUPPER.COM", upper=True)
+    cport, base, conn = _open_stream(e)
+    data = bytes((i * 17 + 3) & 255 for i in range(2920))
+    e.out.clear()
+    assert _send(e, conn, data) == 2920
+    assert len(_data_segs(e)) == 2
+    rtx0 = e.get_stats()[6]
+    e.out.clear()
+    for w in (8193, 8194, 8195):
+        e.inject(tcp_pkt(PEER_MAC, MAC, PEER_IP, LOCAL_IP, 8022, cport, 501, base, 0x10, win=w))
+        e.poll()
+    assert _data_segs(e) == [], "window-update ACKs triggered fast retransmit"
+    assert e.get_stats()[6] == rtx0
+    for _ in range(3):
+        e.inject(tcp_pkt(PEER_MAC, MAC, PEER_IP, LOCAL_IP, 8022, cport, 501, base, 0x10, win=8195))
+        e.poll()
+    rtx_segs = [f for f in _data_segs(e) if unpack("!I", f[38:42])[0] == base]
+    assert rtx_segs, "true duplicate ACKs no longer fast-retransmit"
+    assert e.get_stats()[6] == rtx0 + 1
+    print("PASS 10: window-update ACKs excluded from dup-ACK counting; true dups still fast-retransmit")
+
+
 def test_8_configure_compat():
     lease = "PACKETINT 0x60\nIPADDR 192.168.10.50\nNETMASK 255.255.255.0\nGATEWAY 192.168.10.1\n"
     for name in ("FNSTACK.COM", "FNUPPER.COM"):
@@ -736,4 +816,6 @@ if __name__ == "__main__":
     test_6_ftp_and_4streams()
     test_7_tcp_pipeline()
     test_8_configure_compat()
-    print("ALL 8 FNSTACK v2.0 END-TO-END TESTS PASSED")
+    test_9_partial_ack_no_instant_rtx()
+    test_10_window_update_not_dup_ack()
+    print("ALL 10 FNSTACK v2.0 END-TO-END TESTS PASSED")

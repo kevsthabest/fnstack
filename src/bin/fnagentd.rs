@@ -23,7 +23,11 @@ const NEED_CAPS: u16 = 0x0151; // REGISTER | ROUTING | TCP_SERVER | TCP_PIPE
 const TICKS_PER_SEC: u32 = 18;
 const STALL_TICKS: u32 = 30 * TICKS_PER_SEC;
 const LINE_CAP: usize = 1024;
-const XFER_CAP: usize = 2048;
+// Segment-aligned transfer buffer: exactly four MSS segments, so a
+// full buffer never splits into a stub segment on the wire (2048 B
+// produced a 1460 + 588 pair per read) and a PUT accumulates four
+// segments per disk write instead of writing per arrival.
+const XFER_CAP: usize = 5840;
 const CMD_CAP: usize = 512;
 
 static mut CFG: AgentdCfg = AgentdCfg::new();
@@ -821,22 +825,34 @@ fn do_put(conn: u16, user: &[u8], rest: &[u8]) -> u8 {
     let xbuf = slice_mut(addr_of_mut!(XFER_BUF) as *mut u8, XFER_CAP);
     let mut rem = size;
     let mut fail = 0u8; // 0 ok, 1 net lost, 2 esc, 3 write err
-    while rem > 0 {
-        let want = rem.min(XFER_CAP as u32) as usize;
-        let n = recv_raw(conn, &mut xbuf[..want]);
-        if n == -2 {
-            fail = 2;
+    while rem > 0 && fail == 0 {
+        // Fill the buffer across as many receives as it takes before
+        // writing: the network delivers segment-sized pieces, and a
+        // DOS write per piece costs a filesystem round trip each. An
+        // abort mid-fill discards the partial buffer together with
+        // the staging file, exactly as an abort mid-write did.
+        let want_total = rem.min(XFER_CAP as u32) as usize;
+        let mut filled = 0usize;
+        while filled < want_total {
+            let n = recv_raw(conn, &mut xbuf[filled..want_total]);
+            if n == -2 {
+                fail = 2;
+                break;
+            }
+            if n <= 0 {
+                fail = 1;
+                break;
+            }
+            filled += n as usize;
+        }
+        if fail != 0 {
             break;
         }
-        if n <= 0 {
-            fail = 1;
-            break;
-        }
-        if !write_all_fd(part_fd, &xbuf[..n as usize]) {
+        if !write_all_fd(part_fd, &xbuf[..filled]) {
             fail = 3;
             break;
         }
-        rem -= n as u32;
+        rem -= filled as u32;
     }
     if unsafe { rt_close(part_fd) } != 0 && fail == 0 {
         fail = 3;

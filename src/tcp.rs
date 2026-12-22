@@ -739,6 +739,7 @@ impl TcpState {
                     s.pending_ack = true;
                     return;
                 }
+                let prev_win = s.peer_win;
                 s.peer_win = win;
                 if accepted != 0 {
                     let acc = accepted as usize;
@@ -747,7 +748,14 @@ impl TcpState {
                     s.tx_len -= acc as u16;
                     s.in_flight -= acc as u16;
                     s.seq = ack;
-                    s.retries = 0;
+                    // Progress restarts the retransmission clock at the
+                    // first backoff step. Zeroing retries here read back
+                    // to the scheduler as "due now" while data was still
+                    // in flight, so a healthy partial ACK retransmitted
+                    // the next segment instantly — and uncounted, because
+                    // the scheduler keys is_rtx off retries > 0.
+                    s.last_tx = now;
+                    s.retries = 1;
                     s.dup_acks = 0;
                     // Partial ACK within a single unpipelined segment triggers immediate retransmit
                     // (preserves v1 test compatibility without disrupting full-MSS pipelining).
@@ -755,10 +763,18 @@ impl TcpState {
                         s.need_rtx = true;
                     }
                 } else if s.in_flight > 0 && payload.is_empty() && flags & 1 == 0 {
-                    s.dup_acks = s.dup_acks.saturating_add(1);
-                    if s.dup_acks == 3 {
-                        s.fast_rtx = true;
-                        stats.tcp_retrans = stats.tcp_retrans.wrapping_add(1);
+                    if win == prev_win {
+                        s.dup_acks = s.dup_acks.saturating_add(1);
+                        if s.dup_acks == 3 {
+                            s.fast_rtx = true;
+                            stats.tcp_retrans = stats.tcp_retrans.wrapping_add(1);
+                        }
+                    } else {
+                        // A changed advertised window makes this ACK new
+                        // information rather than a duplicate (RFC 5681),
+                        // so window updates must never accumulate toward
+                        // fast retransmit — they signal a draining peer.
+                        s.dup_acks = 0;
                     }
                 }
                 if !payload.is_empty() || flags & 1 != 0 {
