@@ -660,3 +660,39 @@ step, so the daemon was relaunched by hand (RUNFN2.BAT +
 FNAGENTD.COM). Wiring FNAGENTD into a profile is a separate
 decision. FNAGENTD's hardware matrix is now complete: core
 verbs, stability/speed, large files, lockout, sticky, reboot.
+
+### FNAGENTD hardware qualification — COMPLETE (2026-12-22, summary)
+
+Roll-up of the four FNAGENTD entries above, all run the same
+day on the real Option 6 profile against the merged build
+(main 87c55bd, FNAGENTD.COM 35,145 B, sha256 71109e3c…,
+staged in the C:\FNAG scratch dir with the incumbent's
+AGENTD.CFG/USERS.TXT; driven from LAZYDOG by the real
+dynabook-agentd client; zero mTCP in the path):
+
+- Core verbs: HELLO 0.5-fnstack at the FNSTACK DHCP address
+  (192.168.2.213); PUT/HASH/GET byte-exact; EXEC job plumbing
+  (record persisted before reply) verified end to end.
+- Stability/speed: 10/10 rapid session cycles in 11.8 s;
+  size ladder 256 KiB and 1 MiB plus 5 x 512 KiB endurance
+  round trips, all hash/byte-exact, fails=0; PUT ~41–47 KB/s,
+  GET ~28–33 KB/s (stack TX is the slower direction).
+- Large files: 4 MiB and 8 MiB round trips exact, fails=0,
+  rates flat vs small files, no stall across a 4.5-minute
+  continuous GET. Day total ~18.7 MiB, zero errors.
+- Lockout: 530/530/421 on three bad AUTHs; good peers RST at
+  accept during the 60 s lockout; clean recovery after expiry.
+- Sticky: counter state machine verified via EXEC (2 -> 1 ->
+  spent/deleted, exit codes 1 then 0).
+- Reboot: REBOOT STICKY replied, logged, warm-booted, and
+  wrote C:\FNAG\STICKY = 10 (STICKYCOUNT), verified by GET
+  after relaunch; flag then deleted.
+
+Verdict: FNAGENTD.COM is hardware-qualified as a drop-in
+AGENTD replacement over FNSTACK v2.0 for the ferry workflow.
+The only open item is not a daemon property: no boot profile
+yet launches it (the Option 6 chain loads the legacy stack),
+so adoption means wiring a profile step (FNUPPER /D ->
+FNDHCP -> FNAGENTD /STICKY check -> FNAGENTD) — a separate
+decision for the owner. Combined FNUPPER+FNIPX+FNDRIVE and
+an FNFTP live transfer remain open v2 legs.
