@@ -4,10 +4,10 @@ A shared resident IP stack for the DynaBook's standalone DOS profiles: one
 TSR on the packet driver (ATHPKT) providing UDP and TCP to resident
 consumers, instead of every TSR carrying its own stack.
 
-- **SPEC.md** — the locked design (v0.4): API surface, delivery model,
-  timer discipline, memory gates.
-- **PLAN.md** — the work order. Current phase: **Phase 0, the stack spike**
-  (reuse audit, API contract, prototype, measurement).
+- **SPEC.md** — the design: API surface, delivery model, timer
+  discipline, memory gates. v0.4 governed the v1 stack; the current
+  revision describes FNSTACK v2.0.
+- **PLAN.md** — the work order and phase record.
 - **Handoff.md** — claim log and current state. Read it before starting;
   update it when you stop.
 
@@ -16,14 +16,20 @@ DOSBox IPXNET-compatible) first, then **FNDRIVE** (`kevsthabest/fndrive`,
 FerricNet network drives). Built on FerricNet's hardware-qualified DOS
 session code (`kevsthabest/dynabook-agentd`).
 
-## Phase 0 bench prototype
+## Current state
 
-The prototype supports registration, one UDP socket with deferred
-notification, and one TCP client stream with a 256-byte window. Both
-use the configured LAN peer. Foreground calls support bounded waits.
-INT 28h services idle work. The BIOS INT 1Ch hook only handles receive
-delivery and leaves PIT programming unchanged. Game compatibility and
-actual hardware memory usage still need measurement.
+FNSTACK v2.0 is the default-stack build: four UDP sockets, four TCP
+streams plus two passive listeners behind the resident INT 2Fh API,
+tiered stream buffers (2,920 B on the primary stream), ICMP echo,
+and the transient tools FNDHCP, FNDNS, FNPING and FNFTP. FNAGENTD.COM
+serves the AGENTD remote-management protocol natively over the v2
+TCP server verbs — no second stack in the machine. The v1 ABI is
+preserved, so FNIPX and FNDRIVE run unchanged.
+
+Both the stack and FNAGENTD were hardware-qualified on the DynaBook
+on 2026-12-22 (see Handoff.md for the evidence). Still open: the
+combined FNUPPER + FNIPX + FNDRIVE run on v2, resident DHCP lease
+renewal, and the owner's default-profile decision.
 See [the contract](docs/api-contract.md) and [RC8 comparison](docs/reuse-audit.md).
 
 Use Python 3.12, Unicorn 2.1.4 and Rust nightly-2026-11-20 with rust-src
