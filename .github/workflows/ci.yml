@@ -51,10 +51,11 @@ jobs:
           python3 build.py
           git diff --exit-code -- \
             FNSTACK.COM FNSTACKT.COM FNUPPER.COM FNUPPERT.COM \
-            FNPROBE.COM FNTIME.COM FNDHCP.COM FNPING.COM FNDNS.COM FNFTP.COM
-      - name: Run v2.0 end-to-end and FNIPX interop Unicorn suites
+            FNPROBE.COM FNTIME.COM FNDHCP.COM FNPING.COM FNDNS.COM FNFTP.COM FNAGENTD.COM
+      - name: Run v2.0 end-to-end, FNAGENTD, and FNIPX interop Unicorn suites
         run: |
           .ci-venv/bin/python tests/test_v2.py
+          .ci-venv/bin/python tests/test_fnagentd.py --agentd-client ""
           .ci-venv/bin/python tests/test_fnipx_interop.py --fnipx fnipx-pinned/FNIPX.COM
       - name: Run inherited Unicorn regression suites (low and upper)
         run: |
@@ -81,7 +82,7 @@ jobs:
           files = [
               "FNSTACK.COM", "FNSTACKT.COM", "FNUPPER.COM", "FNUPPERT.COM",
               "FNPROBE.COM", "FNTIME.COM", "FNDHCP.COM", "FNPING.COM",
-              "FNDNS.COM", "FNFTP.COM", "RUNFN2.BAT", "include/fnstack.h",
+              "FNDNS.COM", "FNFTP.COM", "FNAGENTD.COM", "RUNFN2.BAT", "include/fnstack.h",
           ]
           shutil.copyfile("bench/RUNFN2.BAT", out / "RUNFN2.BAT")
           entries = {}

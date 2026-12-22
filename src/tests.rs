@@ -669,3 +669,140 @@ fn dhcp_dns_ftp_codecs() {
     assert_eq!(parse_ipv4(b"256.0.0.1"), None);
     let _ = build_arp;
 }
+
+#[test]
+fn sha256_fips_vectors() {
+    #[path = "sha256.rs"]
+    mod sha256;
+    use sha256::{to_hex, Sha256};
+
+    let check = |input: &[u8], expected: &str| {
+        let mut h = Sha256::new();
+        h.update(input);
+        let d = h.finalize();
+        let mut hex = [0u8; 64];
+        to_hex(&d, &mut hex);
+        assert_eq!(core::str::from_utf8(&hex).unwrap(), expected);
+    };
+
+    check(
+        b"",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    );
+    check(
+        b"abc",
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    );
+    // Streaming multi-block checks (64, 128, and 1000 bytes)
+    let mut h64 = Sha256::new();
+    h64.update(&[b'A'; 31]);
+    h64.update(&[b'A'; 33]);
+    let mut hex = [0u8; 64];
+    to_hex(&h64.finalize(), &mut hex);
+    assert_eq!(
+        core::str::from_utf8(&hex).unwrap(),
+        "d53eda7a637c99cc7fb566d96e9fa109bf15c478410a3f5eb4d4c4e26cd081f6"
+    );
+
+    let mut h128 = Sha256::new();
+    h128.update(&[b'B'; 128]);
+    to_hex(&h128.finalize(), &mut hex);
+    assert_eq!(
+        core::str::from_utf8(&hex).unwrap(),
+        "7abaa701a6f4bb8d9ea3872a315597eb6f2ccfd03392d8d10560837f6136d06a"
+    );
+
+    let mut h1000 = Sha256::new();
+    for _ in 0..10 {
+        h1000.update(&[b'a'; 100]);
+    }
+    to_hex(&h1000.finalize(), &mut hex);
+    assert_eq!(
+        core::str::from_utf8(&hex).unwrap(),
+        "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3"
+    );
+}
+
+#[test]
+fn agentd_helpers_and_parsers() {
+    #[path = "agentd.rs"]
+    mod agentd;
+    use agentd::{
+        format_dos_datetime, format_job_path, format_temp_path, free_kb_from_dos,
+        parse_job_id_from_name, parse_put_args, parse_sticky_count, split_verb, AgentdCfg,
+        UserTable,
+    };
+
+    let mut cfg = AgentdCfg::new();
+    cfg.parse_cfg_line(b"# comment\r\n");
+    cfg.parse_cfg_line(b"PORT=9000\r\n");
+    cfg.parse_cfg_line(b"IDLE_TIMEOUT=60");
+    cfg.parse_cfg_line(b"LOCKOUT=45");
+    cfg.parse_cfg_line(b"STICKYCOUNT=5");
+    cfg.parse_cfg_line(b"USERS=C:\\AGENT\\U.TXT");
+    cfg.parse_cfg_line(b"ALLOW=192.0.2.10, 192.0.2.11");
+    cfg.parse_cfg_line(b"ALLOW=192.0.2.12");
+    assert!(!cfg.invalid);
+    assert_eq!(cfg.port, 9000);
+    assert_eq!(cfg.idle_secs, 60);
+    assert_eq!(cfg.lockout_secs, 45);
+    assert_eq!(cfg.sticky_count, 5);
+    assert_eq!(cfg.users_path_bytes(), b"C:\\AGENT\\U.TXT");
+    assert!(cfg.peer_allowed([192, 0, 2, 11]));
+    assert!(!cfg.peer_allowed([192, 0, 2, 99]));
+
+    let mut bad = AgentdCfg::new();
+    bad.parse_cfg_line(b"PORT=70000");
+    assert!(bad.invalid);
+    let mut bad2 = AgentdCfg::new();
+    bad2.parse_cfg_line(b"ALLOW=999.0.0.1");
+    assert!(bad2.invalid);
+
+    let mut bad3 = AgentdCfg::new();
+    for i in 0..9u8 {
+        let line = format!("ALLOW=192.0.2.{}", i + 1);
+        bad3.parse_cfg_line(line.as_bytes());
+    }
+    assert!(bad3.invalid);
+
+    let mut users = UserTable::new();
+    users.parse_user_line(b"# ignored");
+    users.parse_user_line(b"Alice Secret123\r\n");
+    assert_eq!(users.count, 1);
+    assert!(users.check_credentials(b"alice", b"Secret123"));
+    assert!(!users.check_credentials(b"alice", b"secret123"));
+
+    assert_eq!(
+        split_verb(b"PUT   C:\\A.BIN 12"),
+        (b"PUT".as_slice(), b"C:\\A.BIN 12".as_slice())
+    );
+    assert_eq!(
+        parse_put_args(b"C:\\TEST\\A.BIN 1234"),
+        Some((b"C:\\TEST\\A.BIN".as_slice(), 1234))
+    );
+    assert_eq!(parse_put_args(b"C:/BAD.BIN 1"), None);
+    assert_eq!(parse_put_args(b"C:\\*.BIN 1"), None);
+    assert_eq!(parse_put_args(b"C:\\A.BIN 1 extra"), None);
+    assert_eq!(parse_put_args(b"C:\\A.BIN -1"), None);
+
+    let mut dt = [0u8; 32];
+    let n = format_dos_datetime(
+        ((2026 - 1980) << 9) | (12 << 5) | 22,
+        (13 << 11) | (5 << 5) | 9,
+        &mut dt,
+    );
+    assert_eq!(&dt[..n], b"2026-12-22 13:05:18");
+
+    let mut tp = [0u8; 64];
+    let tn = format_temp_path(b"C:\\FN2\\TEST.BIN", 42, b"TMP", &mut tp).unwrap();
+    assert_eq!(&tp[..tn], b"C:\\FN2\\AG000042.TMP");
+    let jn = format_job_path(b"C:\\AGENT\\JOBS", 7, b"OUT", &mut tp).unwrap();
+    assert_eq!(&tp[..jn], b"C:\\AGENT\\JOBS\\JOB0007.OUT");
+
+    assert_eq!(parse_sticky_count(b"10\r\n"), Some(10));
+    assert_eq!(parse_sticky_count(b"bad"), None);
+    assert_eq!(parse_job_id_from_name(b"JOB0042.OUT"), Some(42));
+    assert_eq!(parse_job_id_from_name(b"README.TXT"), None);
+    assert_eq!(free_kb_from_dos(8, 1000, 512), 4000);
+    assert_eq!(free_kb_from_dos(1, 100, 512), 50);
+}
