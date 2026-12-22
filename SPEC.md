@@ -81,6 +81,7 @@ Full wire/register specification: [`docs/api-contract.md`](docs/api-contract.md)
 | `FNPING.COM` | ICMP Echo client using `D730`/`D731` with tick RTT output |
 | `FNDNS.COM` | RFC 1035 DNS A-record resolver (pointer compression supported) via UDP/53 and `dns1`/`dns2` from `D705` |
 | `FNFTP.COM` | FTP client (USER/PASS/PWD/CWD/LIST/RETR/STOR/QUIT over dual TCP control + PASV data streams) |
+| `FNAGENTD.COM` | Foreground remote test daemon speaking the `AGENTD` protocol over `D724`/`D725` with zero mTCP dependency |
 | `FNPROBE.COM` | Existing RC8 health probe (unchanged) |
 | `FNTIME.COM` | Existing callback-timing probe (unchanged) |
 | `include/fnstack.h` | C header wrapping `INT 2Fh AH=D7h` for DJGPP/Watcom/C clients |

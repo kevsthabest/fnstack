@@ -57,6 +57,7 @@ for tool, out_name in [
     ("fnping", "FNPING.COM"),
     ("fndns", "FNDNS.COM"),
     ("fnftp", "FNFTP.COM"),
+    ("fnagentd", "FNAGENTD.COM"),
 ]:
     env = dict(os.environ, RUSTFLAGS=base_flags)
     subprocess.run(["cargo", tc, "build", "--release", "--bin", tool, *target_args], env=env, check=True)

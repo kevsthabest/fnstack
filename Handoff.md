@@ -551,3 +551,50 @@ conventional, 610 KiB free), presence OK, FNDHCP live lease
 qualified on the C:\FN2 criteria. Still open as separate legs:
 FNFTP live transfer, combined FNUPPER+FNIPX+FNDRIVE, AGENTD
 over D724/D725, and any default-profile switch off mTCP.
+
+### FNAGENTD.COM over FNSTACK v2.0 (offline-tested; hardware unverified)
+
+Base commit: `439b71b42b7f991a91e30dc211fe553a01416b2a` (`main` after merging
+PR #4 `agent/fnstack/fn2-dns-fix`; green `main` CI run `51170330597`, artifact
+`17592524776`). `dynabook-agentd` PR #132 re-pinned `hardware/orders/fnstack2.json`
+and recorded `FN2_PASS`.
+
+Branch: `feat/fnagentd`.
+
+- **Zero TSR perturbation:** `src/lib.rs`, `src/dos_rt.S`, `src/dos_rt.rs`, and
+  all resident TSR files are untouched (`#[path]` module imports keep
+  `libfnstack.rlib` unchanged). All 10 existing `.COM` binaries stayed
+  **100% bit-identical** to the hardware-verified `FN2_PASS` hashes
+  (`git diff --exit-code` exit 0).
+- **New artifact:** `FNAGENTD.COM` (transient foreground daemon speaking the
+  `AGENTD 0.5-fnstack` wire protocol over `D724`/`D725` with zero mTCP
+  dependency, streaming `#![no_std]` SHA-256, `/STICKY` boot check, MCB shrink
+  via `INT 21h/4Ah`, midnight-safe lockout timing, `.TMP`/`.BAK` atomic `PUT`,
+  `EXEC`/`STATUS`/`OUT`, `REBOOT [STICKY|ONCE|CLEAR]`, and `ESC` exit `99`):
+  - File size: `35,145 B`
+  - `resident_end`: `0x8a50` (`35,408 B`)
+  - `top`: `0x9050` (`36,944 B`, `2,309` paras, >4 KiB spare under `0xA000`)
+  - SHA-256: `71109e3c9d3ea5855fa96a976f2109c69a63833d9b24b098f7865cbfd510fe01`
+- **New files:** `src/sha256.rs`, `src/agentd.rs`, `src/agentd_rt.S`,
+  `src/agentd_rt.rs`, `src/bin/fnagentd.rs`, `tests/test_fnagentd.py`. Updated
+  `build.py`, `.github/workflows/ci.yml`, `SPEC.md` §4, and `src/tests.rs`.
+- **Offline verification (`offline-tested`):**
+  - `cargo fmt --check`: exit 0.
+  - `cargo test --lib`: **10/10 passed** (incl. FIPS 180-4 SHA-256 streaming
+    vectors and `agentd` parsers/helpers).
+  - `python3 build.py` + `git diff --exit-code` on all 10 existing `.COM`s:
+    exit 0.
+  - `python3 -u tests/test_fnagentd.py --agentd-client ../dynabook-agentd/client`:
+    **4/4 passed** (`/STICKY` + `4Ah` shrink, allowlist RST + lockout + full
+    session + 12 KB `PUT`/`HASH`/`GET` + overwrite + `EXEC`/`OUT` + mid-`PUT`
+    cleanup, `REBOOT STICKY`/`CLEAR` port `0x64 <- 0xFE` + `ESC` clean exit `99`
+    with `D704 == 0`, and real `dynabook-agentd` `client/agentd.py` +
+    `fixed_package.py` `stage()`/`collect()` over real `FNUPPER.COM`).
+  - `python3 -u tests/test_fnagentd.py --agentd-client ""` (CI mode): **3/3
+    passed**.
+  - `python3 tests/test_v2.py` (8/8), `python3 tests/test_fnipx_interop.py`
+    (2/2), `python3 tests/fixture.py` (PASS), `python3 tests/guest/test_pair.py`
+    (5/5).
+- **Physical hardware qualification (`unverified`):** `FNAGENTD.COM` has not been
+  staged or run on the DynaBook. No hardware contact or boot-file edits
+  occurred.
