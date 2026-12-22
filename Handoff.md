@@ -696,3 +696,70 @@ so adoption means wiring a profile step (FNUPPER /D ->
 FNDHCP -> FNAGENTD /STICKY check -> FNAGENTD) — a separate
 decision for the owner. Combined FNUPPER+FNIPX+FNDRIVE and
 an FNFTP live transfer remain open v2 legs.
+
+### External review triage — TCP defects + performance (2026-12-22)
+
+An external review (Codex, 2026-12-22, two parts: correctness
+review of main 9301b9f and a transfer-architecture
+investigation) was triaged firsthand against source. Status
+per claim:
+
+CONFIRMED from source:
+- F1 premature retransmission (P0): ACK handler sets
+  retries=0 on progress (tcp.rs ACK branch); the scheduler
+  treats retries==0 with data in flight as due immediately
+  and computes is_rtx from retries>0, so the resend is both
+  instant and invisible to tcp_retrans. Fix scope: re-arm on
+  the Data progress path only (last_tx=now, retries=1);
+  retries==0 first-send semantics for SYN/FIN are by design.
+- F2 window updates counted as dup ACKs (P0): the dup-ACK
+  branch never compares the advertised window; RFC 5681
+  requires an unchanged window. Fix: skip the count when the
+  window grew.
+- F3 no DHCP renewal: lease_secs parsed (dhcp.rs) and never
+  stored resident; no T1/T2/expiry anywhere. A named gate on
+  default-stack adoption, not a test blocker; design item.
+- F4 pipeline test gap: consistent with F1 surviving green
+  CI. Regression tests ride with the fixes, red-on-old /
+  green-on-new.
+- Perf facts: 2-slot RX ring (entry.S, "2-slot RX ring");
+  TCP tiers (2920/2920, 1460/512, 256/256, 256/256);
+  FNAGENTD XFER_CAP 2048 splits every full read into
+  1460+588 B segments; TX queue is a linear shift_left on
+  every ACK (no rotation).
+
+CREDITED with limits:
+- The reviewer's emulator experiment (control build
+  byte-identical; 5,840 B aligned FNAGENTD buffer +
+  accumulated disk writes -> ~30% fewer packets, ~50–65%
+  fewer DOS ops, byte-exact) is strong offline evidence.
+  The FNAGENTD-side buffer change costs zero resident
+  memory and is the best-value item after the P0 fixes.
+- Tier consequence: a consumer on slot 2/3 lives under a
+  256 B window — material for the combined
+  FNUPPER+FNIPX+FNDRIVE run and FNFTP's dual streams.
+
+DISCOUNTED:
+- The 9.3x/5.8x FerricNet gap: unmatched benchmark
+  conditions (conceded by the reviewer); needs the proposed
+  matched THROTTLE runs before it sizes any work.
+- The window-ceiling table alone does not explain the
+  measured ~30 KB/s GET (implies ~95 ms effective RTT,
+  unmeasured). Occupancy/ACK diagnostics come before any
+  queue/window expansion; they overlap the 0.3x counters
+  designed 2026-12-17 and not yet built.
+- Bulk-transfer mode (dynamic buffers): a design proposal
+  needing its own ruling, not a fix; UMB headroom is 352 B
+  by the FN2 MEM picture, so the resident image cannot grow.
+
+Docs items accepted: Handoff current-state header is stale
+(pre-qualification); README still describes Phase 0. Freeze
+consolidation from wifi-opt-arm-a accepted with a
+correction: the branch text predates Run A (2026-12-22),
+which exonerated NECXWR — consolidate with the Dec 22
+resolution included.
+
+Endorsed order: P0 fixes + regression tests -> FNAGENTD
+buffer alignment + accumulated writes -> diagnostics +
+matched THROTTLE measurement -> judge queue/window work on
+evidence. Implementation awaits the owner's sequencing.
