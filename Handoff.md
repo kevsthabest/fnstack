@@ -7,9 +7,14 @@ before starting it; leave the result here when you stop.
 
 - Programme PRs merged to `main`: `fnstack` `73216a3` (PRs #1–#2), `fnipx`
   `c264f25` (PRs #1–#4), `fndrive` `0e40c5c` (PR #1).
-- FNSTACK v2.0 default FreeDOS network stack implemented and offline-verified on
-  branch `feat/fnstack-v2-default-stack` (from `73216a3`). Physical DynaBook
-  qualification remains **unverified** / pending owner go-ahead via coordinator.
+- FNSTACK v2.0 merged to `main` (PR #3) and hardware-qualified on the
+  DynaBook (FN2_PASS, 2026-12-22); FNAGENTD.COM likewise merged (PR #5)
+  and hardware-qualified the same day (see the FNAGENTD entries below).
+  TCP retransmit fixes F1/F2 plus the FNAGENTD segment-aligned buffer
+  landed 2026-12-22 (entry below), offline-verified; a hardware re-run
+  of the FNAGENTD speed suite against the fixed stack is the next leg.
+  Default-profile adoption remains the owner's separate call, gated on
+  the combined FNUPPER+FNIPX+FNDRIVE run and DHCP renewal (F3).
 - Historical baseline (2026-12-16): Specs locked at FNSTACK v0.4, FNDRIVE v0.7,
   FNIPX v0.1 — all owner decisions ruled (see SPEC §8 / FNDRIVE §9). See 0.5c
   for the historical decision; LOADHIGH and IPXNET registration passed on
@@ -35,6 +40,7 @@ before starting it; leave the result here when you stop.
 
 | Date | Who | Step claimed | Branch | State |
 |---|---|---|---|---|
+| 2026-12-22 | FNSTACK seat (owner's go) | TCP retransmit fixes F1+F2 with regression tests; FNAGENTD segment-aligned buffer + accumulated PUT writes | agent/fnstack/tcp-rtx-fixes | released · offline-verified (see entry below); hardware re-run pending |
 | 2026-12-22 | Neon | FNSTACK v2.0 default FreeDOS stack | feat/fnstack-v2-default-stack | released · offline-tested; DynaBook hardware qualification pending |
 | 2026-12-19 | FNDRIVE seat (owner's direct instruction) | preserve-IF (D4) + telemetry bundle patch | agent/fnstack/preserve-if-and-telemetry | released · emulator suite PASS; FNUPPERT telemetry-loss in the bundle patch found and fixed (see PR) |
 | 2026-12-17 | Codex | timeout and safety audit | agent/codex/timeout-audit | released |
@@ -763,3 +769,52 @@ Endorsed order: P0 fixes + regression tests -> FNAGENTD
 buffer alignment + accumulated writes -> diagnostics +
 matched THROTTLE measurement -> judge queue/window work on
 evidence. Implementation awaits the owner's sequencing.
+
+### TCP retransmit fixes F1/F2 + FNAGENTD transfer buffers (2026-12-22)
+
+Implements the endorsed order from the external-review triage
+above, steps 1–2. Branch agent/fnstack/tcp-rtx-fixes.
+
+F1 (tcp.rs, ACK progress branch): retries is no longer zeroed
+on progress; the handler re-arms the retransmission clock
+(last_tx = now, retries = 1), so remaining flight waits a full
+RTO and its eventual retransmit is counted. SYN/FIN first-send
+semantics of retries == 0 are unchanged.
+
+F2 (tcp.rs, dup-ACK branch): the advertised window is captured
+before overwrite; only ACKs with an unchanged window count
+toward fast retransmit, and a changed window resets the count
+(RFC 5681 — a window update is new information, not a dup).
+
+Regression tests (tests/test_v2.py, new test_9/test_10) were
+written first and verified RED on the pre-fix binaries with
+exactly the reported symptoms (instant retransmit on partial
+ACK; fast retransmit on window updates), then GREEN after the
+fix. Test-writing note: the harness clock_step only advances
+time for guest INT 2Fh calls, so test_9 advances the BIOS tick
+by writing 0x46C directly, as the interop suite does.
+
+FNAGENTD (src/bin/fnagentd.rs): XFER_CAP 2048 -> 5840 (four
+MSS segments exactly), so GET reads emit whole segments only
+(no 1460+588 split) and the PUT loop now fills the buffer
+across receives before each disk write (abort semantics
+unchanged: a mid-fill abort discards the partial buffer with
+the staging file). FNAGENTD.COM 35,145 -> 39,025 B (transient
+program; the growth is the larger static buffer).
+
+Offline verification (all local, pinned toolchain):
+cargo fmt clean; cargo test --lib 10/10; test_v2.py 10/10
+(incl. new test_9/test_10); test_fnagentd.py 3/3;
+test_fnipx_interop.py PASS on both builds against the pinned
+FNIPX.COM (sha256 21641dd3…); inherited emulate.py variants
+(low, upper, launch/freecom, timing, probe, fallback, small,
+no-low, release-error) all PASS; fixture.py and
+guest/test_pair.py PASS. New hashes: FNUPPER.COM 57d05e85…,
+FNAGENTD.COM 29af7f4c….
+
+Open after this step: hardware re-run (FN2 profile load with
+the fixed FNUPPER — check the MEM picture for the resident
+delta — plus the FNAGENTD speed suite for the before/after),
+then the diagnostics + matched-THROTTLE measurement step from
+the triage order. README still describes the Phase 0
+prototype; its refresh is a separate pending edit.
