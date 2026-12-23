@@ -1093,3 +1093,37 @@ runs its ops at the physical console). The console check
 with the owner; if it passes there, the leg closes as an
 EXEC-context tooling note for the FNDRIVE seat, not a
 stack defect.
+
+### Combined run — FNDRIVE leg verdict (2026-12-22, console check done)
+
+The owner ran the discriminator at the physical console.
+Result: identical failure — STATUS "FNDRIVE is not
+loaded.", TYPE N:\HELLO.TXT "Bad function", and a fresh
+LOAD refused with "FNSTACK not found, wrong version, or
+registration refused." So the EXEC-context hypothesis is
+dead; the defect is in FNDRIVE's resident state.
+
+Proven facts (fnstack side exonerated): (a) the first
+LOAD's D702/CX=2 registration succeeded — "FNDRIVE
+loaded." plus server-side ATTACH of both workspaces;
+(b) MEM /C shows the TSR resident (10,192 B) yet its
+INT 2Fh handler answers nothing — presence probe
+(AX=1100h+PV_QUERY with its signature) and every
+redirector op decline from console and EXEC alike, and
+no op after ATTACH reaches the server; (c) a second LOAD
+is refused at D702 because the first CX=2 registration is
+still held — FNSTACK has no liveness reaping, and
+UNLOAD cannot run because the resident cannot be found;
+(d) FNIPX (CX=1) and FNAGENTD consumers work on the same
+stack in the same boot.
+
+Candidate mechanism (from fndrive src/fndrive.asm, for
+the FNDRIVE seat to confirm): the resident handler
+declines every call when its handler_busy byte is set —
+a front-end call during LOAD's auto-MAP sequence leaving
+busy stuck would produce exactly this signature. The
+CX=2 registration stays wedged until a reboot clears the
+consumer table.
+
+FNIPX and FNAGENTD legs of the combined run stand as
+recorded above. Pointer sent to the FNDRIVE seat.
