@@ -1486,3 +1486,18 @@ the main road; the mid-session swap form of A is rejected
 (pool-offset relocation plus the advertised-window
 retraction problem). Neon drafts; FNSTACK seat reviews,
 stages, and runs the hardware A/Bs.
+
+### Option B hardware A/B — both legs measured (2026-12-23)
+
+PR #44 build (8e60e5dd) in boot profile 4. Solo: PUT
+65-74 KB/s, GET 50-64 (PR #38: 109-121 / 88-99) — a ~40%
+solo tax, pure window arithmetic; rx_drops delta 0, so
+the 3xMSS receive depth is not the cost. Combined
+(FNDRIVE first, daemon on slot 1): PUT 71.9 / 71.9,
+GET 60.9 / 61.5 (PR #38 combined: ~25 / ~15) — roughly
+3x / 4x better, and statistically identical to B solo:
+the tier cliff is gone and performance is flat in both
+states. All transfers exact; combined-leg FNSTATS deltas
+rx_drops 0, tcp_retrans 0. The keep/revert decision rests
+with the owner: PR #38 is fast solo with a combined
+cliff; Option B is flat ~70/60 everywhere.
