@@ -1394,3 +1394,14 @@ FNAGENTD runs from any folder; it is not autostarted.
 Backups CONFIG.BK8 / AUTOEXEC.BK8 on the machine; written
 files readback-hash-verified. Option 6 untouched; boot test
 is the owner's next reboot (pick 4).
+
+### Boot profile 4 — boot test PASS (2026-12-23)
+
+The owner booted item 4 and launched FNAGENTD; verified
+remotely: FN2LEASE.CFG written by the boot's own FNDHCP run
+(10:22:18, IPADDR 192.168.2.213); C:\STACK\MTCP.CFG untouched
+since the previous night — the mTCP DHCP program never ran,
+the FN2 tail replaced it as designed. Lease engine BOUND
+(lease 196,176 s, T1 at half, counting down); FNSTATS shows
+traffic flowing with zero TCP retransmissions. Profile 4 is
+a working standing boot option; the menu default remains 1.
