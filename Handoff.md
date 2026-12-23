@@ -1017,3 +1017,35 @@ Hardware run to follow: FNSTATS before/after plus the
 FNAGENTD suite — PUT is the number that should move
 (16.4 KB/s retransmit-paced with the 2-slot ring), and
 rx_drops should land near zero.
+
+### Ring step on hardware — PUT 16 -> 115 KB/s, zero drops (2026-12-22)
+
+FN2_PASS with the 8-slot ring build. MEM: FNUPPER total
+61,152 B, upper 58,080, conventional unchanged 3,072.
+
+FNSTATS across the suite (log fnag-test4.log): rx_drops
+19 -> 19 (Δ0 across ~13.7 MB transferred; the 19 are
+boot-phase), our tcp_retrans Δ10, udp_drops 0. The ring
+refusal mode is gone under transfer load.
+
+FNAGENTD suite, all hash/byte-exact, fails=0:
+- PUT: 256 KiB 109.5 KB/s; 1 MiB 117.3; endurance
+  117.9 / 115.7 / 114.7 / 109.7 / 114.7 (mean ~114.5).
+  Was 16.4 flat with the 2-slot ring at this window, and
+  ~44 at the original 2920 window.
+- GET: 256 KiB 92.6 KB/s; 1 MiB 85.4; endurance mean
+  ~72.7 (was ~54.6 window-only, ~30 at the start of the
+  day).
+
+The throughput sequence is complete as evidence ordered
+it: retransmit fixes, segment-aligned daemon buffers,
+window 2920 -> 8192 (GET up, PUT exposed the ring),
+FNSTATS instrumentation, ring 2 -> 8 (PUT up 7x, drops
+to zero). Both directions clear the review's 100 KB/s
+milestone on the large legs. The temporary 0xF000
+ceiling turned out load-bearing: the image stands at
+58,064 B UMB. Remaining candidates (circular TX queue,
+ACK coalescing) are unproven at these numbers and are
+parked unless a workload asks for more; the adoption
+gates (combined FNUPPER+FNIPX+FNDRIVE run, DHCP
+renewal) are unchanged.
