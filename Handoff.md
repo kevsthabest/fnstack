@@ -1255,3 +1255,32 @@ Hardware leg: next FN2 boot's FNDHCP line will print the
 router's real lease term; STATUS countdown readable via
 FNAGENTD EXEC. Full T1 observation awaits a short lease
 (router setting, owner's hand, or a LAZYDOG DHCP server).
+
+### F3 hardware leg (2026-12-22, evening)
+
+First FN2 boot on the renewal builds: FNUPPER installed, then
+FNDHCP printed "SET_CONFIG failed." and RUNFN2.BAT stopped at
+stage=DHCP (FN2_FAIL). NOT reproduced since: a full FNDHCP run
+minutes later (via FNAGENTD EXEC) succeeded first try, and the
+emulator path is green. Recorded as an open one-off; if a future
+FN2 boot repeats it, capture the console run verbatim before
+retrying. (The boot was recovered to a configured .213 with the
+lease engine at NONE before this seat's first STATUS read; the
+recovery steps were console-side and are not in the remote logs.)
+
+Renewal engine on hardware, same session: FNDHCP run printed
+"DHCP OK ip=192.168.2.213 ... lease=235142s" — the router grants
+235,142 s (~2.7 days). STATUS: BOUND, server 192.168.2.1,
+next=117570s (exactly T1), remaining counting down. FNDHCP RENEW
+then forced an immediate attempt: within 2 s the engine had sent
+its REQUEST, taken the router's ACK, and re-armed on the reply's
+terms (lease 235,073 s — the grant shortened by the elapsed 69 s,
+i.e. a real server exchange, not a local echo), T1 reset to
+117,535 s. FNSTATS clean throughout (rx_drops=0).
+
+Verdict: the renewal engine is hardware-proven for arm,
+countdown, forced renewal, and re-arm. The only unobserved leg
+is the automatic T1 firing at the natural deadline (~32.7 h at
+this lease, or a short-lease setup if ever wanted); it is the
+same drive() path RENEW exercised, with the deadline as the only
+difference. F3 adoption gate: CLOSED on this evidence.
