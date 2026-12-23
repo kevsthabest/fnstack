@@ -1511,3 +1511,16 @@ tweak, deliberately untouched until the ATH link-RTT
 question (note sent to the FerricDOS seat 2026-12-23)
 comes back, since that answer re-baselines every
 throughput number first.
+
+### Claim: ATH demand-poll hook in the foreground wait (FNSTACK seat, 2026-12-23)
+
+Branch agent/fnstack/ath-demand-poll. The resident ATH5K
+driver is polling-only (INT 1Ch drain, 18.2 Hz), so a frame
+can wait up to ~55 ms while a foreground consumer spins in
+FNSTACK's wait loop. The JLM's demand-poll verb 0x30 (ABI
+confirmed by the FerricDOS seat 2026-12-23; FNIPXD is the
+proven consumer) drains on demand. Add: an install-time
+presence probe (INT 2Fh 1684h/FD0Ah) and a throttled
+(1-in-64, FNIPXD's envelope) foreground-only hook in
+wait_check. No ISR call sites, no ATH-side changes, feature
+off when the verb is absent. Hardware A/B against main.
