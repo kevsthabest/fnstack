@@ -59,6 +59,15 @@ pub fn put_u32(mut v: u32) {
     puts(&buf[i..]);
 }
 
+pub fn put_hex16(v: u16) {
+    let mut buf = [0u8; 4];
+    for i in 0..4 {
+        let n = ((v >> ((3 - i) * 4)) & 0xF) as u8;
+        buf[i] = if n < 10 { b'0' + n } else { b'A' + (n - 10) };
+    }
+    puts(&buf);
+}
+
 pub fn put_ip(ip: [u8; 4]) {
     for i in 0..4 {
         if i > 0 {
@@ -225,10 +234,31 @@ pub fn get_config(cfg: &mut ConfigBlock) -> bool {
 }
 
 pub fn set_config(cfg: &mut ConfigBlock, garp: bool) -> bool {
+    set_config_raw(cfg, garp) == 0
+}
+
+/// set_config with the resident's raw return code preserved. The
+/// boolean wrapper above throws away exactly the evidence needed
+/// when a call fails in the field; callers that print diagnostics
+/// use this form.
+pub fn set_config_raw(cfg: &mut ConfigBlock, garp: bool) -> u16 {
     cfg.size = 36;
     cfg.flags = if garp { 1 } else { 0 };
     let (ax, _, _, _, _) = d7(0xd706, 0, 0, cfg as *mut ConfigBlock as u16);
-    ax == 0
+    ax
+}
+
+/// Whether two config blocks agree on the five address fields a
+/// DHCP client sets. peer_ip/MAC/MTU are the resident's own state,
+/// not the client's intent, so they are excluded. This is the
+/// readback predicate for deciding whether a set_config that
+/// reported an error nevertheless landed.
+pub fn config_addrs_match(a: &ConfigBlock, b: &ConfigBlock) -> bool {
+    a.local_ip == b.local_ip
+        && a.netmask == b.netmask
+        && a.gateway == b.gateway
+        && a.dns1 == b.dns1
+        && a.dns2 == b.dns2
 }
 
 /// The D728 lease block: one 20-byte layout in both directions.
