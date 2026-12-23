@@ -44,6 +44,8 @@ before starting it; leave the result here when you stop.
   and tested, never implementation details.
 
 ## Claim log
+| 2026-12-23 | agent/fnstack/lock-ceiling-f000 | Lock the 0xF000 resident ceiling as the standing budget in SPEC S5 (owner's decision 2026-12-23) | Luna (FNSTACK seat) |
+
 
 | agent/fnstack/fnftp-put-arg-swap | FNFTP PUT remote/local transposition found by the first live leg: fix the branch to mirror GET and the usage string; add an emulator PUT test (red first). | RELEASED 2026-12-23 (PR merged; see the FNFTP entry below). |
 
