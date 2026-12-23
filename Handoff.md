@@ -1329,3 +1329,13 @@ real stack does not produce on demand; its decision predicate is
 the field-equality readback exercised on the clean path, and the
 branch is verified by inspection. New FNDHCP.COM 7,239 B,
 sha256 f8bf8b0c….
+
+### Hardening staging (2026-12-22)
+
+Hardened FNDHCP.COM f8bf8b0c… staged to C:\FN2 via FNAGENTD,
+on-machine HASH MATCH; dynabook-agentd fnstack2.json re-pinned
+(PR merged). Live check in the exact BAT shape (lease-file
+argument, via EXEC): rc 0, "DHCP OK ip=192.168.2.213 ...
+lease=234092s", no SET_CONFIG output on the clean path, STATUS
+BOUND with T1 at 117,045 s. The resident was untouched
+(FNUPPER bit-identical), so no reboot was needed for this leg.
