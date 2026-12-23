@@ -11,10 +11,16 @@ before starting it; leave the result here when you stop.
   DynaBook (FN2_PASS, 2026-12-22); FNAGENTD.COM likewise merged (PR #5)
   and hardware-qualified the same day (see the FNAGENTD entries below).
   TCP retransmit fixes F1/F2 plus the FNAGENTD segment-aligned buffer
-  landed 2026-12-22 (entry below), offline-verified; a hardware re-run
-  of the FNAGENTD speed suite against the fixed stack is the next leg.
-  Default-profile adoption remains the owner's separate call, gated on
-  the combined FNUPPER+FNIPX+FNDRIVE run and DHCP renewal (F3).
+  landed 2026-12-22 and are hardware-verified. The throughput sequence
+  that followed is complete: window 2920 -> 8192 (GET up, PUT exposed
+  the ring), FNSTATS.COM diagnostics, RX ring 2 -> 8 slots — final
+  hardware numbers PUT ~114.5 KB/s mean, GET ~72.7 mean, rx_drops Δ0
+  (entries below). Resident ceiling stands at the temporary 0xF000,
+  which the 58,064 B image makes load-bearing. Default-profile
+  adoption remains the owner's separate call, gated on the combined
+  FNUPPER+FNIPX+FNDRIVE run and DHCP renewal (F3); FNFTP has never
+  run live. Still open as records work: freeze-evidence consolidation
+  from wifi-opt-arm-a.
 - Historical baseline (2026-12-16): Specs locked at FNSTACK v0.4, FNDRIVE v0.7,
   FNIPX v0.1 — all owner decisions ruled (see SPEC §8 / FNDRIVE §9). See 0.5c
   for the historical decision; LOADHIGH and IPXNET registration passed on
