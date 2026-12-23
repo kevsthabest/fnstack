@@ -20,7 +20,7 @@ stack into the default FreeDOS IPv4 stack:
   reserved for the `/T` self-test.
 - **4 concurrent TCP streams** (client `D720` and server `D724`/`D725`),
   MSS=1460, tiered circular RX/TX rings, pipelined sends (accepting data while
-  segments are in flight), up to 2 segments emitted per pass, and 3-dup-ACK fast
+  segments are in flight), up to 4 segments emitted per pass, and 3-dup-ACK fast
   retransmit.
 - **ICMP Echo Reply** responder and client Ping API (`D730`/`D731`).
 - **Counters and control** (`D707` stats, `D726` RST abort, `D727` TCP info).
@@ -94,11 +94,11 @@ The registered owner repeats `D720` with the same peer IP and port after
 `FF06h` until `CX` returns a handle on success. Up to 4 concurrent streams
 exist across client and accepted server connections; each stream uses a tiered
 circular buffer pool (`RX`/`TX` bytes sized so the TSR stays within `top <= 0xF000`,
-40 KiB, including PSP and private stacks — see `link.ld` and build output).
+60 KiB, including PSP and private stacks — see `link.ld` and build output).
 
 `D721` accepts up to `min(len, tx_free, peer_win - flight)` bytes even while
 unacknowledged bytes are already in flight (pipelining). One foreground send
-pass emits up to two MSS-1460 segments when window and data allow. Three
+pass emits up to four MSS-1460 segments when window and data allow. Three
 duplicate ACKs trigger immediate fast retransmit of the oldest unacked segment
 without waiting for exponential RTO.
 

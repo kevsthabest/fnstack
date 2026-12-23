@@ -12,7 +12,7 @@ before starting it; leave the result here when you stop.
   boot default `MENUDEFAULT 4,3`, PR #37, `CONFIG.BK9` backup): circular RX/TX
   rings, 8-slot RX ring, symmetric `(4380, 4096)` slot 0/1 tiers + round-robin
   `drive_tx` (PR #44), 4-segment TX burst (PR #38), resident DHCP renewal
-  (F3: arm/countdown/forced `RENEW`/re-arm; natural T1 timer passive),
+  (F3: arm/countdown/forced `RENEW`/re-arm; natural T1 timer unobserved),
   hardened `FNDHCP.COM`, live `FNFTP`, and foreground `ATH5K` verb `0x30`
   demand-poll hook (PR #47).
 - Shipped hardware numbers (PRs #48–#51): ping `avg 6 ms / max 17 ms / 0%`
