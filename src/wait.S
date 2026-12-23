@@ -57,6 +57,7 @@ delta:
  movw %ax,4(%bp)
  popw %bp
  jne reset_watchdog
+ call ath_poll_hook
  decl %edx
  jnz attempt
 expired:
@@ -155,3 +156,47 @@ saved_ax: .word 0
 saved_fs: .word 0
 last_tick: .word 0xffff
 ticking: .byte 0
+
+# ATH5K demand poll. The resident Atheros driver is polling-only:
+# its INT 1Ch hook drains the hardware ring at 18.2 Hz, so a frame
+# can sit ~55 ms while a foreground consumer spins in wait_check
+# above. The JLM's verb 0x30 runs the identical drain on demand
+# (ABI confirmed by the driver seat 2026-12-23; FNIPXD is the
+# proven consumer). Foreground call sites only, never an ISR: the
+# verb self-guards reentrancy (AX=2 while an upcall runs), and the
+# drain delivers synchronously through the packet driver's
+# receiver into our RX ring, so the next wait attempt sees the
+# frames. The divider mirrors FNIPXD's 1-in-64 (~880 Hz against
+# this JLM build): the call is idempotent, so a faster rate only
+# multiplies V86 dispatch transitions and CLI windows.
+ath_poll_hook:
+ cmpb $0,%cs:ath_poll_ok
+ je ath_poll_ret
+ incb %cs:ath_poll_div
+ testb $63,%cs:ath_poll_div
+ jnz ath_poll_ret
+ cmpb $0,%cs:ath_poll_busy
+ jne ath_poll_ret
+ movb $1,%cs:ath_poll_busy
+ pushf
+ pusha
+ pushw %ds
+ pushw %es
+ pushw %fs
+ pushw %gs
+ movw $0x30,%ax
+ xorw %bx,%bx
+ lcallw *%cs:ath_entry
+ popw %gs
+ popw %fs
+ popw %es
+ popw %ds
+ popa
+ popf
+ movb $0,%cs:ath_poll_busy
+ath_poll_ret:
+ ret
+ath_entry: .long 0
+ath_poll_ok: .byte 0
+ath_poll_busy: .byte 0
+ath_poll_div: .byte 0

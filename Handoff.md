@@ -1512,6 +1512,45 @@ question (note sent to the FerricDOS seat 2026-12-23)
 comes back, since that answer re-baselines every
 throughput number first.
 
+### Claim: ATH demand-poll hook in the foreground wait (FNSTACK seat, 2026-12-23)
+
+Branch agent/fnstack/ath-demand-poll. The resident ATH5K
+driver is polling-only (INT 1Ch drain, 18.2 Hz), so a frame
+can wait up to ~55 ms while a foreground consumer spins in
+FNSTACK's wait loop. The JLM's demand-poll verb 0x30 (ABI
+confirmed by the FerricDOS seat 2026-12-23; FNIPXD is the
+proven consumer) drains on demand. Add: an install-time
+presence probe (INT 2Fh 1684h/FD0Ah) and a throttled
+(1-in-64, FNIPXD's envelope) foreground-only hook in
+wait_check. No ISR call sites, no ATH-side changes, feature
+off when the verb is absent. Hardware A/B against main.
+
+### ATH demand-poll hook — built and offline-verified (2026-12-23)
+
+Install-time probe (entry.S, transient): INT 2Fh AX=1684h,
+BX=FD0Ah entry query, then a verification call — existence
+is CF clear plus BX=575Ah, any AX (the driver seat's
+refinement: the verb writes the magic before its readiness
+checks, so AX=2/5 at install still proves it). Wait hook
+(wait.S): foreground-only call site in wait_check's
+stationary-clock attempts, 1-in-64 divider (FNIPXD's proven
+~880 Hz envelope against this JLM build), busy-guarded,
+register/FLAGS preserving; the drain delivers synchronously
+through ATHPKT's receiver into the RX ring. Absent verb =
+feature off, waits unchanged. Emulator harnesses gained the
+DOS-faithful 1684h answer (ES:DI=0) plus a fake-JLM stub;
+new test_15 proves the probe verifies once at install and a
+3-tick wait against a divided (hardware-shaped) clock makes
+23 verb calls, on the divider arithmetic. Offline: cargo
+fmt clean, cargo test --lib 18/18, test_v2 15/15,
+test_fnagentd PASS, FNIPX interop PASS both builds, all 9
+emulate.py variants PASS, fixture + guest pair PASS.
+FNUPPER.COM 61,136 B sha256
+dc6836616de546cad2f823b9c053f3f9ec0eac068c77babd9c1e9c937e81348b
+(+146 B over main's build; probe is transient, the resident
+growth is the hook only). Hardware A/B next: ping
+distribution with FNAGENTD up (baseline avg 41 ms) and the
+solo suite (baseline PUT 65-74 / GET 50-64).
 ### ATH demand-poll hook — HARDWARE VERDICT: KEEP (2026-12-23)
 
 One profile-4 boot on the PR build (FNUPPER dc683661).
