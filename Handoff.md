@@ -1236,8 +1236,8 @@ T1 unicast (ciaddr + option 54 verified on the wire), ACK re-arm,
 T2 broadcast rebind (BROADCAST flag), fail-open expiry (address
 kept), STATUS/RENEW verbs, NAK stop (address cleared). FNIPX
 interop, FNAGENTD suite, guest pair, fixture, and all 9
-emulate.py variants green. FNUPPER.COM de0cf6be… (wait — final
-build below), resident total 63,248 B (UMB 60,192, top 0xEB20;
+emulate.py variants green. FNUPPER.COM de0cf6be…, FNDHCP.COM
+27f91bef…; resident total 63,248 B (UMB 60,192, top 0xEB20;
 +2,128 B over the ring build; ceiling slack 1,248 B).
 
 Hardware leg still owed: stage the new FNUPPER + FNDHCP, boot
