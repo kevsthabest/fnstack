@@ -1167,3 +1167,37 @@ documented load-order caveat (console-load FNDRIVE;
 bulk-tier order matters). The v2 adoption gate is
 cleared on the combined-run leg; DHCP renewal remains
 the open gate before any default-profile switch.
+
+### Load-order test — tier order CONFIRMED (2026-12-22)
+
+Third boot, arranged so the FNAGENTD session was
+established BEFORE FNDRIVE held any stream (FNDRIVE
+loaded with the drive server stopped — resident,
+session failed, no stream; FNAGENTD up, client session
+connected; server started; FNDRIVE revived remotely).
+
+Three configurations now measured, same 256 KiB cycle,
+all transfers hash/byte-exact:
+
+  FNDRIVE stream first, daemon on slot 1:  PUT ~25, GET ~5
+  Daemon stream alone (FNDRIVE unattached): PUT 113, GET 78
+  Daemon slot 0 + FNDRIVE live on slot 1:  PUT 97, GET 34
+
+The slot-1 catastrophe (GET 5 KB/s, the 512 B window
+tier) is an allocation-order effect, full stop: with
+FNDRIVE live in both runs, moving the daemon's stream
+to slot 0 multiplies GET by ~6.6. A smaller coexistence
+cost remains (GET 78 solo -> 34 shared), attributed to
+sharing the stack/ring with a second live stream —
+ordinary contention, not a defect.
+
+ADOPTION-PROFILE RULE: establish the bulk consumer's
+stream (the FNAGENTD session) before FNDRIVE's session,
+or accept slot-tier speeds for whichever connects last.
+
+Side finding for the FNDRIVE seat: after a server-down
+LOAD, RECONNECT prints "Reconnected." and STATUS claims
+"Session: up" but restores NO mappings and the server
+sees no ATTACH — MAP <alias> <letter>: per workspace is
+required before any drive exists. The status wording
+overstates the state.
