@@ -1413,3 +1413,15 @@ On the owner's word, MENUDEFAULT changed 1,3 -> 4,3: an
 untouched boot now lands on the FNSTACK v2 profile. Recorded
 as provisional ("for now"). Pre-change CONFIG.SYS backed up
 as C:\CONFIG.BK9; the written file was readback-verified.
+
+### PR #38 merged and staged for the hardware A/B (2026-12-23)
+
+PR #38 (circular TX ring, TX burst 2 -> 4, slot-1 TX
+512 -> 1,460 B) merged on the owner's word -> main e20dc5be;
+main CI green. FNUPPER.COM 4b431fc1... and FNSTACK.COM
+3c8fab7b... staged to C:\FN2 via FNAGENTD, on-machine hash
+match; manifest re-pinned. FNUPPER top is now 0xEF00 —
+256 B under the 0xF000 ceiling. Hardware A/B pending: solo
+FNAGENTD suite vs the ring-build baseline (PUT ~115 /
+GET ~73-96), the combined arrangement for the slot-1 case,
+and an audio/DOOM sanity pass for the 4-segment burst.
