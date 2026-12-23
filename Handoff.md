@@ -1455,3 +1455,17 @@ any change raising the resident top must state its reason
 and MEM /C evidence in the Handoff before merge. link.ld
 itself is unchanged, so the shipped binaries are
 bit-identical.
+
+### Slot-1 spot-check — the 512 -> 1,460 B TX bump quantified (2026-12-23)
+
+Combined arrangement in boot profile 4: FNDRIVE attached
+first (slot 0), the FNAGENTD session on slot 1, PR #38
+build. Two 256 KiB cycles, both byte-exact: PUT 24.9 /
+25.0 KB/s (pre-bump baseline ~25 — unchanged, as expected:
+PUT pacing here is FNDRIVE contention, not daemon TX);
+GET 15.5 / 13.9 KB/s against the pre-bump 5.1 — roughly
+3x, on the daemon's send path, where the bump aimed.
+FNSTATS deltas: rx_drops 0, tcp_retrans 0. The remaining
+GET ceiling in this arrangement is slot 1's 1,460 B RX
+tier plus coexistence contention. With this, every PR #38
+claim is hardware-measured.
