@@ -536,8 +536,8 @@ def test_5_tcp_server():
     assert e.api(0x27, 2, sh) == 0
     st = unpack("<H", e.u.mem_read(0x63104, 2))[0]
     rx_av, tx_fr = unpack("<HH", e.u.mem_read(0x63110, 4))
-    # tx_fr is the slot-0 TX tier: 5840 since the 2026-12-22 window raise.
-    assert (st, rx_av, tx_fr) == (1, 4, 5840), (st, rx_av, tx_fr)
+    # tx_fr is the slot-0 TX tier: 4096 under the symmetric (4380, 4096) split.
+    assert (st, rx_av, tx_fr) == (1, 4, 4096), (st, rx_av, tx_fr)
 
     assert e.api(0x26, 2, sh) == 0
     assert e.out[-1][47] & 0x04
