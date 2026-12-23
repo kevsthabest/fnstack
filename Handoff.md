@@ -44,6 +44,8 @@ before starting it; leave the result here when you stop.
   and tested, never implementation details.
 
 ## Claim log
+| 2026-12-23 | agent/fnstack/lock-ceiling-f000 | Lock the 0xF000 resident ceiling as the standing budget in SPEC S5 (owner's decision 2026-12-23) | Luna (FNSTACK seat) |
+
 
 | agent/fnstack/fnftp-put-arg-swap | FNFTP PUT remote/local transposition found by the first live leg: fix the branch to mirror GET and the usage string; add an emulator PUT test (red first). | RELEASED 2026-12-23 (PR merged; see the FNFTP entry below). |
 
@@ -1440,3 +1442,16 @@ delta 0 in both runs. FNUPPER resident 63,280 -> 64,272 B
 during this A/B came from a stale suite log file (Dec 22
 17:43) and was corrected to the owner; the verdict above
 rests only on the captured-output runs.
+
+### Memory budget locked: 0xF000 is the standing ceiling (2026-12-23)
+
+On the owner's word, SPEC S5 now records 0xF000 as the
+standing resident budget (was: temporary working ceiling,
+2026-12-22). Basis: the throughput work the raise was for
+has landed and is hardware-proven (PR #38 A/B), and the
+shipped FNUPPER measures 64,272 B resident (top 0xEF00,
+256 B slack). The link.ld ASSERT remains the enforcement;
+any change raising the resident top must state its reason
+and MEM /C evidence in the Handoff before merge. link.ld
+itself is unchanged, so the shipped binaries are
+bit-identical.
