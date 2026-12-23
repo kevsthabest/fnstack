@@ -1469,3 +1469,20 @@ FNSTATS deltas: rx_drops 0, tcp_retrans 0. The remaining
 GET ceiling in this arrangement is slot 1's 1,460 B RX
 tier plus coexistence contention. With this, every PR #38
 claim is hardware-measured.
+
+### Tier-split A/B decided: Option B (4380, 4096) + round-robin (2026-12-23)
+
+The combined arrangement leaves the daemon on slot 1
+permanently in the default boot (FNAGENTD is foreground;
+FNDRIVE needs the console), so the static tier cliff is a
+standing defect, not a bench artifact. Decision (owner, on
+the FNSTACK seat's recommendation): build Option B —
+slots 0 and 1 both (4380, 4096), zero pool delta — plus
+the round-robin drive_tx start-slot rider, and A/B it solo
+first (baseline PUT 109-121 / GET 88-99) then combined
+(baseline ~25 / ~15). If the solo cost is steep, the
+designed quiescent-only tier-handoff (Option A) becomes
+the main road; the mid-session swap form of A is rejected
+(pool-offset relocation plus the advertised-window
+retraction problem). Neon drafts; FNSTACK seat reviews,
+stages, and runs the hardware A/Bs.
