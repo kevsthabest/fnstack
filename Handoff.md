@@ -5,23 +5,24 @@ before starting it; leave the result here when you stop.
 
 ## Current state (2026-12-23)
 
-- Programme PRs merged to `main`: `fnstack` `2ba0c7a` (PRs #1–#37), `fnipx`
+- Programme PRs merged to `main`: `fnstack` `5c0731c` (PRs #1–#51), `fnipx`
   `c264f25` (PRs #1–#4), `fndrive` `0e40c5c` (PR #1), `dynabook-agentd`
-  `56c9f1bd` (PRs #131–#138).
-- FNSTACK v2.0, `FNAGENTD.COM`, TCP retransmit fixes F1/F2, `FNSTATS.COM`,
-  window `8192/5840`, RX ring `2 -> 8` slots, resident DHCP renewal engine
-  (F3: arm/countdown/forced `RENEW`/re-arm; natural T1 timer unobserved),
-  hardened `FNDHCP.COM`, and live `FNFTP` transfers are all merged and
-  hardware-verified. Profile 4 (`FNUPPER /D` + `FNDHCP`) is the provisional
-  boot default (`MENUDEFAULT 4,3`, PR #37, `CONFIG.BK9` backup).
-- Measured `main` (`2ba0c7a`) `FNUPPER` ELF footprint before this branch:
-  `top = 0xEB20` (`60,192 B`, `paras = 0x0EB2`, `1,248 B` slack under the
-  temporary `0xF000` ceiling). Still open as records work: freeze-evidence
-  consolidation from `wifi-opt-arm-a`.
-- Active branch `feat/perf-and-umb-opts`: circular TX ring (replaces
-  `shift_left` on ACK), TX burst cap `2 -> 4`, slot-1 TX buffer `512 -> 1460 B`,
-  and `api_dispatch` cleanup. Hardware A/B verification (including audio/IRQ11
-  latency with 4-segment bursts and optional 8 -> 6 RX ring test) remains open.
+  re-pinned to shipped `FNUPPER` `dc683661` / `FNSTACK` `bf638e66`.
+- Shipped FNSTACK v2.0 stack is hardware-verified in profile 4 (provisional
+  boot default `MENUDEFAULT 4,3`, PR #37, `CONFIG.BK9` backup): circular RX/TX
+  rings, 8-slot RX ring, symmetric `(4380, 4096)` slot 0/1 tiers + round-robin
+  `drive_tx` (PR #44), 4-segment TX burst (PR #38), resident DHCP renewal
+  (F3: arm/countdown/forced `RENEW`/re-arm; natural T1 timer passive),
+  hardened `FNDHCP.COM`, live `FNFTP`, and foreground `ATH5K` verb `0x30`
+  demand-poll hook (PR #47).
+- Shipped hardware numbers (PRs #48–#51): ping `avg 6 ms / max 17 ms / 0%`
+  loss (down from `41 ms / 97 ms / 5%`); solo PUT `137–190 KB/s`, GET
+  `80–126 KB/s`; combined (`FNDRIVE` slot 0 + `FNAGENTD` slot 1) PUT
+  `158.6–170.9 KB/s`, GET `104.6–110.9 KB/s`, `rx_drops +0`, `tcp_retrans +0`;
+  `N:\DOOM\DOOM.EXE` verified running cleanly off `FNDRIVE` in combined state.
+- Standing ceiling `0xF000` locked in `SPEC.md` §5 (PR #41); UMB reclaim
+  parked until a change needs headroom. Still open as records work:
+  freeze-evidence consolidation from `wifi-opt-arm-a`.
 - Historical baseline (2026-12-16): Specs locked at FNSTACK v0.4, FNDRIVE v0.7,
   FNIPX v0.1 — all owner decisions ruled (see SPEC §8 / FNDRIVE §9). See 0.5c
   for the historical decision; LOADHIGH and IPXNET registration passed on

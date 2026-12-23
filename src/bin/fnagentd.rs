@@ -390,7 +390,7 @@ fn send_all(conn: u16, mut data: &[u8]) -> bool {
         if esc_pressed() {
             return false;
         }
-        let chunk = data.len().min(1460);
+        let chunk = data.len().min(XFER_CAP);
         let mut req = Req24::new(18);
         req.set_buf(data.as_ptr(), chunk as u16);
         let (ax, _, _, _, _) = d7(0xd721, tok, conn, &mut req as *mut Req24 as u16);
