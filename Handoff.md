@@ -1568,3 +1568,14 @@ Lease BOUND. The hook also beats the old asymmetric solo
 peak (115/95) on the symmetric tiers: at ~6 ms RTT the
 window ceiling is ~700 KB/s and CPU/disk/radio bind first.
 Neon's Path 1 / Path 2 tier work is unnecessary.
+
+### Demand-poll hook shipped (2026-12-23)
+
+PR #47 merged on the owner's word -> main 6bc323d (one
+Handoff.md conflict at merge, resolved keeping both the
+build entry and the verdict entry; binaries bit-identical
+after). dynabook-agentd manifest re-pinned to FNUPPER
+dc683661 / FNSTACK bf638e66. C:\FN2 now carries both
+binaries, hash-verified on the machine; the running boot
+already has the FNUPPER build resident. The demand-poll
+build is the shipped FNSTACK.
