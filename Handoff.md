@@ -1127,3 +1127,43 @@ consumer table.
 
 FNIPX and FNAGENTD legs of the combined run stand as
 recorded above. Pointer sent to the FNDRIVE seat.
+
+### Combined run — CLOSED (2026-12-22, second boot)
+
+Fresh FN2 boot, everything loaded at the physical console
+in profile order (FNUPPER, FNDRIVE, FNIPX, FNAGENTD):
+
+- FNDRIVE console LOAD: healthy. Server audit shows
+  ATTACH FREEDOS + GAMES and DREAD ops served. STATUS
+  (via EXEC) answers "Session: up", DIR N:\ lists the
+  GAMES workspace, TYPE N:\HELLO.TXT prints its text —
+  from EXEC jobs and the console alike. The wedge from
+  the first boot therefore tracks the LOAD context:
+  loaded under an FNAGENTD EXEC job it wedges; loaded at
+  the console it works. Standing rule until the FNDRIVE
+  seat fixes it: load FNDRIVE at the console, never via
+  EXEC. (UNLOAD via EXEC returns "error 15" with FNIPX
+  and FNAGENTD resident after it — noted for the seat.)
+- FNIPX registered with the DOSBox IPXNET server again;
+  all three consumers resident (FNUPPER 61,152, FNDRIVE
+  10,176, FNIPX 6,368; 556K free).
+- Coexistence cost found: FNAGENTD bulk speed in this
+  boot is PUT ~25 / GET ~5 KB/s (two cycles, exact),
+  vs 110/89 in the wedged boot where FNDRIVE's session
+  was dead. Leading explanation: stream-tier allocation
+  order — FNDRIVE's live session holds slot 0
+  (8192/5840) and the daemon's accepted stream sits on
+  slot 1 (1460/512); GET 5.1 KB/s matches a 512 B window
+  at the observed RTT. Not yet discriminated from
+  FNDRIVE polling cost; the discriminating run is one
+  more boot with the FNAGENTD session established BEFORE
+  FNDRIVE loads. Either way it is an adoption-profile
+  load-order note, not a correctness defect: every
+  transfer in both boots was hash/byte-exact.
+
+COMBINED RUN VERDICT: PASS — all three v1 consumers
+coexist and function on FNSTACK v2 in one boot, with a
+documented load-order caveat (console-load FNDRIVE;
+bulk-tier order matters). The v2 adoption gate is
+cleared on the combined-run leg; DHCP renewal remains
+the open gate before any default-profile switch.
