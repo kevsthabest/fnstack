@@ -240,6 +240,7 @@ pub extern "C" fn rust_main() -> u32 {
             path[..args[3].len()].copy_from_slice(args[3]);
             let fd = unsafe { rt_create(path.as_ptr()) };
             if fd < 0 {
+                puts(b"Local create failed.\r\n");
                 tcp_close(tok, data);
                 break;
             }
@@ -286,18 +287,26 @@ pub extern "C" fn rust_main() -> u32 {
                 exit_code = 0;
             }
         } else {
+            // PUT takes the same argument order as GET and as the
+            // usage line states: [remote] [local]. This branch
+            // originally had the two transposed — it opened the
+            // remote name as the local file and sent the local path
+            // as the STOR name. GET-only emulator coverage let it
+            // survive until the first live leg (2026-12-23), where
+            // the open failed silently against a real directory.
             let mut path = [0u8; 64];
-            if args[2].len() >= 64 {
+            if args[3].len() >= 64 {
                 tcp_close(tok, data);
                 break;
             }
-            path[..args[2].len()].copy_from_slice(args[2]);
+            path[..args[3].len()].copy_from_slice(args[3]);
             let fd = unsafe { rt_open_ro(path.as_ptr()) };
             if fd < 0 {
+                puts(b"Local file not found.\r\n");
                 tcp_close(tok, data);
                 break;
             }
-            if !send_cmd(tok, ctrl, b"STOR", args[3]) {
+            if !send_cmd(tok, ctrl, b"STOR", args[2]) {
                 unsafe { rt_close(fd as u32) };
                 tcp_close(tok, data);
                 break;

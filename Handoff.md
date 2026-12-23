@@ -44,6 +44,8 @@ before starting it; leave the result here when you stop.
 
 ## Claim log
 
+| agent/fnstack/fnftp-put-arg-swap | FNFTP PUT remote/local transposition found by the first live leg: fix the branch to mirror GET and the usage string; add an emulator PUT test (red first). | RELEASED 2026-12-23 (PR merged; see the FNFTP entry below). |
+
 | agent/fnstack/fndhcp-setconfig-hardening | FNDHCP set_config hardening: raw D706 code in the failure print, readback decides applied-vs-failed, arm anyway when the config landed (owner approved 2026-12-22). | RELEASED 2026-12-22 (PR merged; see the hardening entry below). |
 
 | Date | Who | Step claimed | Branch | State |
@@ -1339,3 +1341,26 @@ argument, via EXEC): rc 0, "DHCP OK ip=192.168.2.213 ...
 lease=234092s", no SET_CONFIG output on the clean path, STATUS
 BOUND with T1 at 117,045 s. The resident was untouched
 (FNUPPER bit-identical), so no reboot was needed for this leg.
+
+### FNFTP live leg + PUT transposition fix (2026-12-23)
+
+First live FNFTP run (pyftpdlib bench server on LAZYDOG,
+anonymous/PASV, driven via FNAGENTD EXEC): LIST passed; GET of a
+64 KiB fixture byte-exact (hash match) at ~4.1 KB/s with the
+daemon session holding tier 0 — the data stream's low tier is
+the expected price, correctness unaffected, rx_drops 0. PUT
+failed silently (rc 1, no output): the server log showed a
+login with no STOR. Root cause in src/bin/fnftp.rs: the PUT
+branch had [remote] and [local] transposed — it opened args[2]
+as the local file and sent args[3] as the STOR name, against
+both the usage line and GET's order. Only GET had emulator
+coverage, which is how it survived to hardware.
+
+Fix: PUT mirrors GET (local = args[3], STOR args[2]); both
+branches now print on a local open/create failure instead of
+dying silently. New test_14 drives PUT against a scripted
+server (STOR name and payload bytes asserted) — verified RED
+on the pre-fix binary with the hardware symptom (rc 1, empty
+output) and GREEN after. Full suite: test_v2 14/14, lib 16/16,
+FNAGENTD, interop, guest pair, fixture, 9 emulate variants.
+New FNFTP.COM 6,080 B, sha256 8db3e3e3….
