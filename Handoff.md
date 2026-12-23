@@ -1579,3 +1579,16 @@ dc683661 / FNSTACK bf638e66. C:\FN2 now carries both
 binaries, hash-verified on the machine; the running boot
 already has the FNUPPER build resident. The demand-poll
 build is the shipped FNSTACK.
+
+### Combined run on the demand-poll build (2026-12-23)
+
+FNDRIVE loaded first (slot 0, session up, N: GAMES),
+FNAGENTD on slot 1, same 256 KiB cycle harness as the
+PR #44 combined leg: cycle 1 PUT 158.6 / GET 104.6 KB/s,
+cycle 2 PUT 170.9 / GET 110.9, both hash/byte-exact.
+Against the PR #44 combined leg (71.9 / ~61) that is
+~2.3x / ~1.8x, and statistically identical to this
+build's solo numbers (137-190 / 80-126): with the tick
+latency gone, the combined state costs nothing measurable.
+FNSTATS across both cycles: rx_drops +0, tcp_retrans +0,
+udp_drops 0.
