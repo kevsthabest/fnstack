@@ -1442,3 +1442,16 @@ delta 0 in both runs. FNUPPER resident 63,280 -> 64,272 B
 during this A/B came from a stale suite log file (Dec 22
 17:43) and was corrected to the owner; the verdict above
 rests only on the captured-output runs.
+
+### Memory budget locked: 0xF000 is the standing ceiling (2026-12-23)
+
+On the owner's word, SPEC S5 now records 0xF000 as the
+standing resident budget (was: temporary working ceiling,
+2026-12-22). Basis: the throughput work the raise was for
+has landed and is hardware-proven (PR #38 A/B), and the
+shipped FNUPPER measures 64,272 B resident (top 0xEF00,
+256 B slack). The link.ld ASSERT remains the enforcement;
+any change raising the resident top must state its reason
+and MEM /C evidence in the Handoff before merge. link.ld
+itself is unchanged, so the shipped binaries are
+bit-identical.

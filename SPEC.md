@@ -14,8 +14,8 @@ Revision history:
   owner's request: live DHCP/DNS/ICMP/FTP companion tools, multi-entry ARP +
   gateway routing, 4-socket UDP with broadcast/multicast, 4-stream pipelined
   TCP (client + passive server for AGENTD and cross-platform apps), C SDK header
-  (`include/fnstack.h`), and a 40 KiB (`0xA000`) Option 6 UMB ceiling
-  (temporarily raised to 60 KiB / `0xF000` — see §5).
+  (`include/fnstack.h`), and a 60 KiB (`0xF000`) resident ceiling
+  (raised from the original 40 KiB `0xA000` figure — see §5).
 
 ## 1. Purpose
 
@@ -105,13 +105,18 @@ Full wire/register specification: [`docs/api-contract.md`](docs/api-contract.md)
 
 - **Memory ceiling:** `link.ld` enforces `top <= 0xF000` (60 KiB, including
   PSP and private stacks) for both `FNSTACK.COM` and `FNUPPER.COM`.
-  **Temporary working ceiling** (owner's decision, 2026-12-22): the original
-  40 KiB (`0xA000`) figure aligned with the hardware-proven Option 6 UMB
-  budget, but the measured Option 6 map offers a ~64 KiB contiguous upper
-  block, and the throughput work (larger TCP windows, deeper RX ring) needs
-  room the 40 KiB figure no longer leaves. The ceiling is raised while that
-  work is in flight and will be re-baselined to measured need when it lands —
-  or revisited immediately if any profile hits an install wall because of it.
+  **Standing ceiling** (owner's decisions, 2026-12-22 and 2026-12-23): the
+  original 40 KiB (`0xA000`) figure aligned with the hardware-proven Option 6
+  UMB budget, but the measured Option 6 map offers a ~64 KiB contiguous upper
+  block, and the throughput work (larger TCP windows, deeper RX ring, TX
+  ring) needed room the 40 KiB figure no longer left. That work has landed
+  and is hardware-proven; the re-baseline the temporary raise promised is
+  this: `0xF000` is the standing budget, with the shipped `FNUPPER` resident
+  measured at 64,272 B total (61,200 B upper, `top = 0xEF00`, 256 B of
+  slack) on 2026-12-23. The `link.ld` ASSERT is the enforcement — growth
+  fails the build loudly. Any change that raises the resident top must
+  state its reason and its `MEM /C` evidence in the Handoff before merge,
+  and the ceiling itself changes only on the owner's word.
   `FNUPPER`'s conventional I/O trampoline remains fixed at 191 paragraphs
   (`3,056 B`).
 - **Timer discipline:** Read `0040:006C` defensively with `0x1800B0` midnight
