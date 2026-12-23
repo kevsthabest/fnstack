@@ -557,13 +557,20 @@ finish_tcp_send:
  movw %ax,api_ret_ax
  testw %ax,%ax
  jnz finish_done
- movw api_box+6,%cx
- movw %cx,%fs:18(%si)
+ movw api_box+6,%dx
+ movw %dx,%fs:18(%si)
+ movw api_box+10,%cx
  movw api_box+8,%di
  pushw %ds
  pushw %si
  ldsw %fs:12(%si),%si
  rep movsb
+ movw %dx,%cx
+ subw %cs:api_box+10,%cx
+ jz send_copied
+ movw %cs:api_box+12,%di
+ rep movsb
+send_copied:
  popw %si
  popw %ds
  movw $0x88,api_box

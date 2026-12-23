@@ -333,24 +333,29 @@ unsafe extern "C" fn api_dispatch() -> u32 {
             }
         }
         0x81 => {
-            if let Some(slot) = s.tcp.streams.iter().position(|st| {
-                st.public
+            let mut found = None;
+            for (i, st) in s.tcp.streams.iter().enumerate() {
+                if st.public
                     && !st.claimed
                     && st.listen_handle == 0
                     && st.owner == b.bx
                     && st.peer_ip == b.ip
                     && st.peer_port == b.a2
                     && st.phase != Phase::Free
-            }) {
-                match s.tcp.finish_connect_poll(slot) {
+                {
+                    found = Some(i);
+                    break;
+                }
+            }
+            match found {
+                Some(slot) => match s.tcp.finish_connect_poll(slot) {
                     Ok(h) => {
                         b.a1 = h;
                         ERR_OK
                     }
                     Err(e) => e,
-                }
-            } else {
-                ERR_WOULDBLOCK
+                },
+                None => ERR_WOULDBLOCK,
             }
         }
         0x82 => match s.tcp.find_stream(b.bx, b.cx) {
@@ -371,17 +376,22 @@ unsafe extern "C" fn api_dispatch() -> u32 {
                         ERR_WOULDBLOCK
                     } else {
                         let n = (b.a1 as usize).min(room);
-                        let base = fnstack::tcp::tier_tx_offset(slot) + st_ref.tx_len as usize;
+                        let base = fnstack::tcp::tier_tx_offset(slot);
+                        let tail = (st_ref.tx_head as usize + st_ref.tx_len as usize) % tx_cap;
+                        let first = n.min(tx_cap - tail);
+                        let pool_ptr = core::ptr::addr_of_mut!(TCP_POOL) as u16;
                         b.a1 = n as u16;
-                        b.a2 = (core::ptr::addr_of_mut!(TCP_POOL) as usize + base) as u16;
-                        b.a3 = slot as u16;
+                        b.a2 = pool_ptr.wrapping_add((base + tail) as u16);
+                        b.a3 = first as u16;
+                        b.a4 = pool_ptr.wrapping_add(base as u16);
+                        b.a5 = slot as u16;
                         ERR_OK
                     }
                 }
             }
         },
         0x88 => {
-            s.tcp.streams[b.a3 as usize].tx_len += b.a1;
+            s.tcp.streams[b.a5 as usize].tx_len += b.a1;
             ERR_OK
         }
         0x83 => match s.tcp.find_stream(b.bx, b.cx) {
