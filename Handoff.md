@@ -1379,3 +1379,18 @@ bench dir and logs remain on LAZYDOG as evidence. FNFTP is now
 live-proven in all three verbs: LIST, GET byte-exact, PUT
 byte-exact. Main CI for the fix merge was still running at
 record time.
+
+### Boot profile 4: Option 6 clone on FNSTACK v2 (2026-12-23)
+
+On the owner's order, DynaBook boot item 4 (the unused
+test-agent profile) is now a clone of Option 6 running this
+stack: CONFIG.SYS 4? lines mirror 6? (JEMMEX, NANSI, 4DOS
+shell); AUTOEXEC CONFIG=4 sets FN2BOOT=1 and enters the shared
+STANDALONE body — only the network tail differs (FNUPPER /D +
+FNDHCP instead of the mTCP DHCP program, pre-flight checks
+swapped to the FN2/FNAG files, either failure stops at the
+profile's S6FAIL gate). PATH gains C:\FN2;C:\FNAG so
+FNAGENTD runs from any folder; it is not autostarted.
+Backups CONFIG.BK8 / AUTOEXEC.BK8 on the machine; written
+files readback-hash-verified. Option 6 untouched; boot test
+is the owner's next reboot (pick 4).
