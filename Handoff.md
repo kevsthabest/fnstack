@@ -1055,3 +1055,41 @@ ACK coalescing) are unproven at these numbers and are
 parked unless a workload asks for more; the adoption
 gates (combined FNUPPER+FNIPX+FNDRIVE run, DHCP
 renewal) are unchanged.
+
+### Combined run — three consumers on v2 in one boot (2026-12-22)
+
+FN2 boot (FNUPPER v2 + FNDHCP, .213) plus, installed live
+through FNAGENTD in the same boot:
+
+- FNIPX.COM (fnipx main, 21641dd3…) registered with a real
+  DOSBox Staging 0.82.0 IPXNET server on LAZYDOG
+  (eXoDOS emulators path, server.conf startserver 213):
+  "FNIPX: registered with the IPXNET server." Resident
+  6,368 B. Game-level netplay remains the FNIPX seat's own
+  qualification; this leg proves transport registration
+  and coexistence.
+- FNDRIVE.COM (fndrive main, e9aba885…) LOAD: server audit
+  log shows ATTACH GAMES (writable) + FREEDOS (read-only)
+  from 192.168.2.213, role=publisher (key matched by hash;
+  .213 added to the server allow list, server restarted).
+  Resident 10,192 B.
+- FNAGENTD serving throughout. MEM /C with all three:
+  FNUPPER 61,152, FNIPX 6,368, FNDRIVE 10,192, free
+  conventional 556K.
+
+Simultaneity: a 256 KiB FNAGENTD cycle with all three
+resident ran PUT 110.3 KB/s / GET 88.7 KB/s, hash- and
+byte-exact; FNSTATS across it: rx_drops Δ0, tcp_retrans
+Δ0, udp_drops 0. No coexistence degradation.
+
+OPEN LEG: FNDRIVE file operations could not be verified
+from FNAGENTD EXEC jobs — DIR N:\ returns only the volume
+header, TYPE fails "Bad function", STATUS reports "not
+loaded", and no op after ATTACH reaches the server, while
+MEM /C shows the TSR resident. The pattern points at the
+EXEC job's process context (the FNDRIVE seat's runbook
+runs its ops at the physical console). The console check
+(DIR N:\, TYPE N:\HELLO.TXT) is the discriminator and is
+with the owner; if it passes there, the leg closes as an
+EXEC-context tooling note for the FNDRIVE seat, not a
+stack defect.
