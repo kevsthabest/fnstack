@@ -20,6 +20,57 @@ pub extern "C" fn rust_main() -> u32 {
     let mut args: [&[u8]; 2] = [b""; 2];
     let nargs = split_ws(&cmd[..clen], &mut args);
 
+    // Lease verbs. All DHCP interaction lives in this one tool: the
+    // resident engine renews on its own, and STATUS/RENEW are how a
+    // human inspects or nudges it. Verbs match case-insensitively —
+    // DOS tooling must not be case-sensitive.
+    if nargs >= 1 && eq_ci(args[0], b"STATUS") {
+        let mut lb = LeaseBlock::new();
+        if !get_lease(&mut lb) {
+            puts(b"Lease status unavailable.\r\n");
+            return 1;
+        }
+        let state = lb.state;
+        let pending = lb.pending;
+        let secs = lb.lease_secs;
+        let sid = lb.server_id;
+        let next = lb.secs_to_next;
+        let left = lb.secs_to_expiry;
+        puts(b"Lease state=");
+        puts(match state {
+            1 => b"BOUND" as &[u8],
+            2 => b"RENEWING",
+            3 => b"REBINDING",
+            4 => b"EXPIRED",
+            5 => b"LOST",
+            _ => b"NONE",
+        });
+        if state != 0 && state != 5 {
+            puts(b" lease=");
+            put_u32(secs);
+            puts(b"s server=");
+            put_ip(sid);
+            puts(b" next=");
+            put_u32(next);
+            puts(b"s remaining=");
+            put_u32(left);
+            puts(b"s");
+            if pending != 0 {
+                puts(b" (request out)");
+            }
+        }
+        puts(b"\r\n");
+        return 0;
+    }
+    if nargs >= 1 && eq_ci(args[0], b"RENEW") {
+        if !renew_now() {
+            puts(b"Renew request failed.\r\n");
+            return 1;
+        }
+        puts(b"Renewal requested.\r\n");
+        return 0;
+    }
+
     let mut cfg = ConfigBlock::new();
     if !get_config(&mut cfg) {
         puts(b"GET_CONFIG failed.\r\n");
@@ -126,6 +177,20 @@ pub extern "C" fn rust_main() -> u32 {
         return 1;
     }
 
+    // Hand the granted lease to the resident renewal engine. The
+    // terms were parsed from the ACK and dropped by every earlier
+    // version of this tool, which is why leases silently expired
+    // under long sessions. Arming is best-effort: the address works
+    // without it, it just never renews.
+    if ack_lease.lease_secs > 0 {
+        let mut lb = LeaseBlock::new();
+        lb.lease_secs = ack_lease.lease_secs;
+        lb.server_id = ack_lease.server_id;
+        if !set_lease(&lb) {
+            puts(b"Lease arm failed; renewal off.\r\n");
+        }
+    }
+
     puts(b"DHCP OK ip=");
     put_ip(ack_lease.yiaddr);
     puts(b" mask=");
@@ -134,6 +199,11 @@ pub extern "C" fn rust_main() -> u32 {
     put_ip(ack_lease.gateway);
     puts(b" dns=");
     put_ip(ack_lease.dns1);
+    if ack_lease.lease_secs > 0 {
+        puts(b" lease=");
+        put_u32(ack_lease.lease_secs);
+        puts(b"s");
+    }
     puts(b"\r\n");
 
     if nargs >= 1 && !args[0].is_empty() && args[0].len() < 64 {

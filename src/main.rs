@@ -249,6 +249,32 @@ unsafe extern "C" fn api_dispatch() -> u32 {
             s.get_stats(&mut *(b.buf.as_mut_ptr() as *mut [u8; STATS_BLOCK_LEN]));
             ERR_OK
         }
+        0x28 => {
+            let secs = u32::from_le_bytes([b.buf[4], b.buf[5], b.buf[6], b.buf[7]]);
+            let mut sid = [0u8; 4];
+            sid.copy_from_slice(&b.buf[8..12]);
+            if secs == 0 || s.cfg.local_ip == [0; 4] {
+                ERR_BADARG
+            } else {
+                s.renew.arm(b.now, secs, sid);
+                ERR_OK
+            }
+        }
+        0x29 => {
+            let (state, secs, sid, next, left) = s.renew.status(b.now);
+            b.buf[0..2].copy_from_slice(&20u16.to_le_bytes());
+            b.buf[2] = state;
+            b.buf[3] = s.renew.pending as u8;
+            b.buf[4..8].copy_from_slice(&secs.to_le_bytes());
+            b.buf[8..12].copy_from_slice(&sid);
+            b.buf[12..16].copy_from_slice(&next.to_le_bytes());
+            b.buf[16..20].copy_from_slice(&left.to_le_bytes());
+            ERR_OK
+        }
+        0x2a => {
+            s.renew.force(b.now);
+            ERR_OK
+        }
         0x10 => match s.udp.open(b.bx, b.a1, b.a2, b.a3) {
             Ok(h) => {
                 b.a1 = h;

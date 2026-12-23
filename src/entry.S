@@ -38,7 +38,7 @@ mux_latched:
  jbe api
  cmpb $0x20,%al
  jb unsupported
- cmpb $0x27,%al
+ cmpb $0x2a,%al
  jbe api
  cmpb $0x30,%al
  jb unsupported

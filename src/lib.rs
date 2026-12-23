@@ -8,6 +8,7 @@ pub mod dns;
 pub mod ftp;
 pub mod health;
 pub mod icmp;
+pub mod renew;
 pub mod stack;
 pub mod tcp;
 #[cfg(test)]

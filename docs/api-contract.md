@@ -156,6 +156,27 @@ pointers are offset then segment. No segment wrap or overlapping buffers.
 | 24 | `u32` `arp_hits` |
 | 28 | `u32` `arp_misses` |
 
+### `LeaseBlock` (`D728` set / `D729` get, 20 bytes)
+
+Arms and inspects the resident DHCP renewal engine. `D728` consumes
+the set form (fields marked W); `D729` returns the get form (R).
+`D72A` (no block) forces an immediate renewal attempt.
+
+| Offset | Field |
+| --- | --- |
+| 0 | `u16` size, `20` |
+| 2 | `u8` state (R): 0 none, 1 bound, 2 renewing, 3 rebinding, 4 expired, 5 lost |
+| 3 | `u8` pending (R): a renewal `REQUEST` is outstanding |
+| 4 | `u32` lease seconds (W on set, R on get) |
+| 8 | IPv4 granting server id (W on set, R on get) |
+| 12 | `u32` seconds to the next scheduled attempt (R) |
+| 16 | `u32` seconds of lease remaining, zero once expired (R) |
+
+Set requires a configured non-zero `local_ip` and a non-zero lease,
+else `FF03h`. Any `D706 SET_CONFIG` disarms the engine; `FNDHCP`
+re-arms immediately after its own set. Renewal semantics (T1/T2,
+fail-open expiry, NAK stop) are specified in SPEC §3.
+
 ### Error codes
 
 Except query and private calls, `AX=0` succeeds. `FF01h` unsupported, `FF02h`

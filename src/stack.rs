@@ -1,12 +1,14 @@
 use crate::arp::ArpCache;
 use crate::config::{NetConfig, NextHop, Stats, CONFIG_BLOCK_LEN, STATS_BLOCK_LEN};
 use crate::consumers::Consumers;
+use crate::dhcp::{build_renewal, parse_reply, DHCP_CLIENT_PORT, DHCP_SERVER_PORT};
 use crate::icmp::IcmpState;
+use crate::renew::{Action, Renewal, Reply};
 use crate::tcp::{Phase, TcpState, TCP_POOL_BYTES};
 use crate::udp::{UdpState, RESERVED_TEST_PORT, UDP_MAX_PAYLOAD, UDP_POOL_BYTES};
 use crate::wire::{
-    build_arp, build_ipv4, is_unicast_mac, parse_ipv4, put, word, Frame, BCAST_MAC, PROTO_ICMP,
-    PROTO_TCP, PROTO_UDP,
+    build_arp, build_ipv4, is_unicast_mac, parse_ipv4, put, word, Frame, BCAST_IP, BCAST_MAC,
+    PROTO_ICMP, PROTO_TCP, PROTO_UDP,
 };
 use crate::{ERR_BADARG, ERR_EXHAUSTED, ERR_OK, ERR_WOULDBLOCK};
 
@@ -21,6 +23,7 @@ pub struct Stack {
     pub udp: UdpState,
     pub tcp: TcpState,
     pub consumers: Consumers,
+    pub renew: Renewal,
     pub stats: Stats,
     pub test_active: bool,
     pub test_echo: bool,
@@ -37,6 +40,7 @@ impl Stack {
             udp: UdpState::new(),
             tcp: TcpState::new(),
             consumers: Consumers::new(),
+            renew: Renewal::new(),
             stats: Stats::new(),
             test_active: false,
             test_echo: false,
@@ -70,6 +74,10 @@ impl Stack {
             return Err(ERR_BADARG);
         }
         self.arp.clear();
+        // A fresh config invalidates any armed lease: the address
+        // the engine was renewing may not be the address just set.
+        // FNDHCP re-arms via D728 immediately after its set_config.
+        self.renew.disarm();
         Ok(flags & 1 != 0 && self.cfg.local_ip != [0; 4])
     }
 
@@ -109,6 +117,79 @@ impl Stack {
             self.cfg.local_ip,
             &[0; 6],
             self.cfg.local_ip,
+        )
+    }
+
+    /// Transmits whatever the renewal engine has due on this pass.
+    /// A unicast renewal whose next hop is not in the ARP cache
+    /// emits the ARP request instead and retries the REQUEST on a
+    /// later pass — the reply is learned by the normal frame path.
+    fn drive_renewal(&mut self, now: u32, out: &mut Frame) -> Option<usize> {
+        if self.cfg.local_ip == [0; 4] {
+            return None;
+        }
+        match self.renew.drive(now) {
+            Action::None => None,
+            Action::Broadcast => Some(self.build_dhcp_frame(out, &BCAST_MAC, BCAST_IP, true)),
+            Action::Unicast(server) => {
+                let nh_ip = match self.cfg.next_hop(server) {
+                    Some(NextHop::Unicast(ip)) => ip,
+                    Some(NextHop::Broadcast) => server,
+                    // No route to the server: a broadcast REQUEST is
+                    // always legal, and it is what rebind would do.
+                    _ => return Some(self.build_dhcp_frame(out, &BCAST_MAC, BCAST_IP, true)),
+                };
+                match self.arp.lookup(nh_ip, now) {
+                    Some(mac) => Some(self.build_dhcp_frame(out, &mac, server, false)),
+                    None => {
+                        self.renew.note_arp_wait(now);
+                        Some(build_arp(
+                            out,
+                            1,
+                            &self.mac,
+                            self.cfg.local_ip,
+                            &[0; 6],
+                            nh_ip,
+                        ))
+                    }
+                }
+            }
+        }
+    }
+
+    fn build_dhcp_frame(
+        &self,
+        out: &mut Frame,
+        dst_mac: &[u8; 6],
+        dst_ip: [u8; 4],
+        broadcast: bool,
+    ) -> usize {
+        let mut pkt = [0u8; 300];
+        let n = build_renewal(
+            &mut pkt,
+            self.renew.xid,
+            &self.mac,
+            self.cfg.local_ip,
+            if broadcast {
+                None
+            } else {
+                Some(self.renew.server_id)
+            },
+            broadcast,
+        );
+        out[42..42 + n].copy_from_slice(&pkt[..n]);
+        put(&mut out[34..], DHCP_CLIENT_PORT);
+        put(&mut out[36..], DHCP_SERVER_PORT);
+        put(&mut out[38..], (8 + n) as u16);
+        put(&mut out[40..], 0);
+        build_ipv4(
+            out,
+            &self.mac,
+            dst_mac,
+            self.cfg.local_ip,
+            dst_ip,
+            PROTO_UDP,
+            8 + n,
         )
     }
 
@@ -232,6 +313,12 @@ impl Stack {
                 return (reply_len, false);
             }
         }
+        // Renewal is stack liveness, like ARP refresh: the engine
+        // gets its chance on every pass type, so a lease renews on
+        // schedule even when the machine is otherwise idle.
+        if let Some(n) = self.drive_renewal(now, out) {
+            return (n, true);
+        }
         if tick_only {
             return (0, false);
         }
@@ -296,6 +383,36 @@ impl Stack {
 
         match ip.proto {
             PROTO_UDP => {
+                // A DHCP reply is consumed by the renewal engine
+                // before socket delivery, but only while it has a
+                // REQUEST outstanding — and the parser's xid/MAC
+                // check decides: a reply that fails it falls through
+                // to the sockets untouched, so FNDHCP's own port-68
+                // exchanges are never stolen.
+                if self.renew.pending
+                    && ip.payload.len() >= 8
+                    && word(&ip.payload[0..2]) == DHCP_SERVER_PORT
+                    && word(&ip.payload[2..4]) == DHCP_CLIENT_PORT
+                {
+                    if let Some(lease) = parse_reply(&ip.payload[8..], self.renew.xid, &self.mac) {
+                        match self.renew.on_reply(&lease, now) {
+                            Reply::Renewed => {
+                                // The server moved us: adopt the new
+                                // address and drop now-stale ARP state.
+                                if lease.yiaddr != [0; 4] && lease.yiaddr != self.cfg.local_ip {
+                                    self.cfg.local_ip = lease.yiaddr;
+                                    self.arp.clear();
+                                }
+                            }
+                            Reply::Nak => {
+                                self.cfg.local_ip = [0; 4];
+                                self.arp.clear();
+                            }
+                            Reply::Ignored => {}
+                        }
+                        return None;
+                    }
+                }
                 if self
                     .udp
                     .enqueue(ip.payload, ip.src_ip, udp_pool, &mut self.stats.udp_drops)

@@ -137,3 +137,46 @@ pub fn parse_reply(pkt: &[u8], expected_xid: u32, mac: &[u8; 6]) -> Option<DhcpL
     }
     Some(lease)
 }
+
+/// Builds a renewal/rebinding DHCPREQUEST (RFC 2131 §4.4.5) in `out`
+/// (needs >= 300 bytes). Unlike `build_request`, the client's current
+/// address travels in ciaddr and no option 50 is sent: a renewal asks
+/// to keep the address it already holds. The BROADCAST flag is set
+/// only for the broadcast (rebinding) form; a T1 renewal is unicast
+/// and expects a unicast reply. Option 54 is included on the unicast
+/// form only — a broadcast rebind addresses whatever server answers.
+/// Returns exact byte length (300).
+pub fn build_renewal(
+    out: &mut [u8],
+    xid: u32,
+    mac: &[u8; 6],
+    ciaddr: [u8; 4],
+    server_id: Option<[u8; 4]>,
+    broadcast: bool,
+) -> usize {
+    let n = 300;
+    out[..n].fill(0);
+    out[0] = 1; // BOOTREQUEST
+    out[1] = 1; // Ethernet
+    out[2] = 6; // MAC len
+    out[4..8].copy_from_slice(&xid.to_be_bytes());
+    if broadcast {
+        out[10] = 0x80; // BROADCAST flag
+    }
+    out[12..16].copy_from_slice(&ciaddr);
+    out[28..34].copy_from_slice(mac);
+    out[236..240].copy_from_slice(&DHCP_MAGIC);
+    let mut p = 240;
+    out[p..p + 3].copy_from_slice(&[53, 1, DHCPREQUEST]);
+    p += 3;
+    out[p..p + 3].copy_from_slice(&[61, 7, 1]);
+    out[p + 3..p + 9].copy_from_slice(mac);
+    p += 9;
+    if let Some(sid) = server_id {
+        out[p..p + 2].copy_from_slice(&[54, 4]);
+        out[p + 2..p + 6].copy_from_slice(&sid);
+        p += 6;
+    }
+    out[p] = 255; // END
+    n
+}
