@@ -1501,3 +1501,13 @@ states. All transfers exact; combined-leg FNSTATS deltas
 rx_drops 0, tcp_retrans 0. The keep/revert decision rests
 with the owner: PR #38 is fast solo with a combined
 cliff; Option B is flat ~70/60 everywhere.
+
+### Noted for the next FNAGENTD pass (2026-12-23)
+
+send_all in fnagentd.rs still caps each D721 call at
+1,460 B even though XFER_CAP is 5,840 B, so every disk
+read costs 4x the INT 2Fh + D7F1 trips it needs. Easy
+tweak, deliberately untouched until the ATH link-RTT
+question (note sent to the FerricDOS seat 2026-12-23)
+comes back, since that answer re-baselines every
+throughput number first.
