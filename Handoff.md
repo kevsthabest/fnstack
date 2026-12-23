@@ -1425,3 +1425,18 @@ match; manifest re-pinned. FNUPPER top is now 0xEF00 —
 FNAGENTD suite vs the ring-build baseline (PUT ~115 /
 GET ~73-96), the combined arrangement for the slot-1 case,
 and an audio/DOOM sanity pass for the 4-segment burst.
+
+### PR #38 hardware A/B — PASS, GET improved (2026-12-23)
+
+Measured in boot profile 4 with the full suite output
+captured. Previous build (de0cf6be): PUT 110-121 KB/s,
+GET 57-93. PR #38 build (4b431fc1): PUT 109-121 (unchanged),
+GET 88-99 across the endurance rounds — the daemon send
+path is faster and steadier, as the TX ring and 4-segment
+burst predicted. All transfers exact, fails=0, rx_drops
+delta 0 in both runs. FNUPPER resident 63,280 -> 64,272 B
+(+992 B, all upper memory; conventional unchanged at
+3,072 B). Note for the record: an interim speed reading
+during this A/B came from a stale suite log file (Dec 22
+17:43) and was corrected to the owner; the verdict above
+rests only on the captured-output runs.
