@@ -1264,9 +1264,8 @@ stage=DHCP (FN2_FAIL). NOT reproduced since: a full FNDHCP run
 minutes later (via FNAGENTD EXEC) succeeded first try, and the
 emulator path is green. Recorded as an open one-off; if a future
 FN2 boot repeats it, capture the console run verbatim before
-retrying. (The boot was recovered to a configured .213 with the
-lease engine at NONE before this seat's first STATUS read; the
-recovery steps were console-side and are not in the remote logs.)
+retrying. (How the stack came to hold .213 despite the printed
+failure is corrected below.)
 
 Renewal engine on hardware, same session: FNDHCP run printed
 "DHCP OK ip=192.168.2.213 ... lease=235142s" — the router grants
@@ -1277,6 +1276,23 @@ its REQUEST, taken the router's ACK, and re-armed on the reply's
 terms (lease 235,073 s — the grant shortened by the elapsed 69 s,
 i.e. a real server exchange, not a local echo), T1 reset to
 117,535 s. FNSTATS clean throughout (rx_drops=0).
+
+Correction (same evening, after the owner's report and a log
+pull): the owner ran nothing at the console beyond launching
+FNAGENTD as briefed. The recovery therefore happened inside the
+failed FNDHCP run itself. AGENTD.LOG shows FNAGENTD starting
+cleanly at 23:31:00, and its startup gate refuses an unconfigured
+stack — so by then the stack already held .213, while FN2LEASE.CFG
+was never written (that run never reached its final step). Net
+observation: the D706 call applied the configuration but the tool
+saw a failure return and exited before arming, leaving the
+machine configured with the engine at NONE. The source paths as
+written should not be able to apply-and-fail (decode_apply checks
+the size word before applying anything), so the mechanism is
+UNPROVEN; the state itself is certain. Next occurrence: capture
+the raw D706 return code before retrying. A hardening proposal
+(readback + arm-anyway + raw-code print in FNDHCP) is with the
+owner.
 
 Verdict: the renewal engine is hardware-proven for arm,
 countdown, forced renewal, and re-arm. The only unobserved leg
