@@ -304,14 +304,14 @@ resend:
  cld
  jc send_err
  incl tx_frames_ctr
- # Burst up to 2 TCP segments per foreground/idle pass when tx_more is set.
+ # Burst up to 4 TCP segments per foreground/idle pass when tx_more is set.
  cmpb $0,sending
  jne return
  cmpb $0,tx_more
  je return
- cmpb $0,burst_cnt
- jne return
- movb $1,burst_cnt
+ cmpb $3,burst_cnt
+ jae return
+ incb burst_cnt
  pushl $0
  pushl $0
  pushl last_now

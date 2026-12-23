@@ -601,6 +601,111 @@ fn tcp_pipeline_fast_rtx_server_and_four_streams() {
 }
 
 #[test]
+fn tcp_tx_ring_wraparound() {
+    let mut s = Stack::new();
+    s.mac = MAC_A;
+    s.cfg.local_ip = IP_A;
+    s.cfg.netmask = [255, 255, 255, 0];
+    s.arp.learn(IP_B, MAC_B, 1);
+    let mut upool = [0u8; UDP_POOL_BYTES];
+    let mut tpool = [0u8; TCP_POOL_BYTES];
+    let mut out = [0u8; 1514];
+
+    // Establish slot 0 with a large peer window so sends can wrap around 5,840 B.
+    let _ = s.tcp.connect_start_or_poll(1, 0, 8080, IP_B, &s.cfg, 1);
+    let (syn_n, _) = s.step(false, 2, &[], &mut upool, &mut tpool, &mut out);
+    assert!(syn_n >= 54);
+    let iss = u32::from_be_bytes([out[38], out[39], out[40], out[41]]);
+    let lport = u16::from_be_bytes([out[34], out[35]]);
+    let synack = make_tcp_frame(
+        MAC_B,
+        MAC_A,
+        IP_B,
+        IP_A,
+        8080,
+        lport,
+        500,
+        iss + 1,
+        0x12,
+        16384,
+        &[2, 4, 0x05, 0xb4],
+        &[],
+    );
+    let _ = s.step(false, 3, &synack, &mut upool, &mut tpool, &mut out);
+    let h = s.tcp.finish_connect_poll(0).unwrap();
+
+    // Fill 4,500 B, send + ACK it to advance tx_head past mid-buffer.
+    let mut payload1 = vec![0u8; 4500];
+    for (i, b) in payload1.iter_mut().enumerate() {
+        *b = (i % 251) as u8;
+    }
+    assert_eq!(s.tcp.send_data(1, h, &payload1, &mut tpool), Ok(4500));
+    let mut seq = iss + 1;
+    let mut sent = 0usize;
+    while sent < 4500 {
+        let (n, _) = s.step(false, 4, &[], &mut upool, &mut tpool, &mut out);
+        assert!(n > 54);
+        let plen = n - 54;
+        assert_eq!(&out[54..54 + plen], &payload1[sent..sent + plen]);
+        sent += plen;
+        seq = seq.wrapping_add(plen as u32);
+    }
+    let ack1 = make_tcp_frame(
+        MAC_B,
+        MAC_A,
+        IP_B,
+        IP_A,
+        8080,
+        lport,
+        501,
+        seq,
+        0x10,
+        16384,
+        &[],
+        &[],
+    );
+    let _ = s.step(false, 5, &ack1, &mut upool, &mut tpool, &mut out);
+    assert_eq!(s.tcp.streams[0].tx_head, 4500);
+    assert_eq!(s.tcp.streams[0].tx_len, 0);
+
+    // Now write 2,920 B (wraps past 5,840 B boundary) and verify exact byte-for-byte emission.
+    let mut payload2 = vec![0u8; 2920];
+    for (i, b) in payload2.iter_mut().enumerate() {
+        *b = (0xA5u8).wrapping_add((i % 97) as u8);
+    }
+    assert_eq!(s.tcp.send_data(1, h, &payload2, &mut tpool), Ok(2920));
+    let mut sent2 = 0usize;
+    while sent2 < 2920 {
+        let (n, _) = s.step(false, 6, &[], &mut upool, &mut tpool, &mut out);
+        assert!(n > 54);
+        let plen = n - 54;
+        assert_eq!(&out[54..54 + plen], &payload2[sent2..sent2 + plen]);
+        sent2 += plen;
+        seq = seq.wrapping_add(plen as u32);
+    }
+    let ack2 = make_tcp_frame(
+        MAC_B,
+        MAC_A,
+        IP_B,
+        IP_A,
+        8080,
+        lport,
+        501,
+        seq,
+        0x10,
+        16384,
+        &[],
+        &[],
+    );
+    let _ = s.step(false, 7, &ack2, &mut upool, &mut tpool, &mut out);
+    assert_eq!(s.tcp.streams[0].tx_head, (4500 + 2920) % 5840);
+    assert_eq!(s.tcp.streams[0].tx_len, 0);
+
+    // Verify slot 1 accepts a full 1xMSS (1,460 B) write.
+    assert_eq!(TCP_TIERS[1].1, TCP_MSS);
+}
+
+#[test]
 fn dhcp_dns_ftp_codecs() {
     // DHCP
     let mut buf = [0u8; 320];

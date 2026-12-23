@@ -15,12 +15,12 @@ pub const TCP_RTO_BASE: u32 = 19;
 // Tiered (rx_cap, tx_cap) buffers per stream slot.
 pub const TCP_TIERS: [(usize, usize); TCP_STREAMS] = [
     (8192, 5840), // slot 0: 8 KiB RX, 4xMSS TX (14,032 B)
-    (1460, 512),  // slot 1: 1xMSS RX, 512 B TX (1,972 B)
+    (1460, 1460), // slot 1: 1xMSS RX, 1xMSS TX (2,920 B)
     (256, 256),   // slot 2: 512 B
     (256, 256),   // slot 3: 512 B
 ];
 
-pub const TCP_POOL_BYTES: usize = 14032 + 1972 + 512 + 512;
+pub const TCP_POOL_BYTES: usize = 14032 + 2920 + 512 + 512;
 
 pub const fn tier_rx_offset(slot: usize) -> usize {
     let mut off = 0usize;
@@ -95,6 +95,7 @@ pub struct TcpStream {
     pub dup_acks: u8,
     pub rx_head: u16,
     pub rx_len: u16,
+    pub tx_head: u16,
     pub tx_len: u16,
     pub in_flight: u16,
     pub adv_win: u16,
@@ -132,6 +133,7 @@ impl TcpStream {
             dup_acks: 0,
             rx_head: 0,
             rx_len: 0,
+            tx_head: 0,
             tx_len: 0,
             in_flight: 0,
             adv_win: 0,
@@ -369,6 +371,7 @@ impl TcpState {
             dup_acks: 0,
             rx_head: 0,
             rx_len: 0,
+            tx_head: 0,
             tx_len: 0,
             in_flight: 0,
             adv_win: 0,
@@ -458,8 +461,13 @@ impl TcpState {
             return Err(ERR_WOULDBLOCK);
         }
         let n = data.len().min(room);
-        let base = tier_tx_offset(slot) + s.tx_len as usize;
-        pool[base..base + n].copy_from_slice(&data[..n]);
+        let base = tier_tx_offset(slot);
+        let tail = (s.tx_head as usize + s.tx_len as usize) % tx_cap;
+        let first = n.min(tx_cap - tail);
+        pool[base + tail..base + tail + first].copy_from_slice(&data[..first]);
+        if n > first {
+            pool[base..base + (n - first)].copy_from_slice(&data[first..n]);
+        }
         s.tx_len += n as u16;
         Ok(n as u16)
     }
@@ -690,7 +698,7 @@ impl TcpState {
         pool: &mut [u8; TCP_POOL_BYTES],
         stats: &mut Stats,
     ) {
-        let (rx_cap, _) = TCP_TIERS[slot];
+        let (rx_cap, tx_cap) = TCP_TIERS[slot];
         let s = &mut self.streams[slot];
         if flags & 4 != 0 {
             if (s.phase == Phase::Syn && flags & 16 != 0 && ack == s.seq.wrapping_add(1))
@@ -720,6 +728,7 @@ impl TcpState {
                     let base = tier_tx_offset(slot);
                     pool[base..base + crate::stack::HEALTH_REQ.len()]
                         .copy_from_slice(crate::stack::HEALTH_REQ);
+                    s.tx_head = 0;
                     s.tx_len = crate::stack::HEALTH_REQ.len() as u16;
                 }
             }
@@ -743,8 +752,7 @@ impl TcpState {
                 s.peer_win = win;
                 if accepted != 0 {
                     let acc = accepted as usize;
-                    let base = tier_tx_offset(slot);
-                    crate::shift_left(pool, base, base + acc, s.tx_len as usize - acc);
+                    s.tx_head = ((s.tx_head as usize + acc) % tx_cap) as u16;
                     s.tx_len -= acc as u16;
                     s.in_flight -= acc as u16;
                     s.seq = ack;
@@ -897,7 +905,7 @@ impl TcpState {
         out: &mut Frame,
         stats: &mut Stats,
     ) -> usize {
-        let (rx_cap, _) = TCP_TIERS[slot];
+        let (rx_cap, tx_cap) = TCP_TIERS[slot];
         let s = &mut self.streams[slot];
         if s.phase == Phase::Free {
             return 0;
@@ -988,8 +996,7 @@ impl TcpState {
                 s.retries = 1;
             }
             let n = (s.in_flight as usize).min(s.peer_mss as usize);
-            let base = tier_tx_offset(slot);
-            out[54..54 + n].copy_from_slice(&pool[base..base + n]);
+            copy_tx_ring(pool, slot, tx_cap, s.tx_head as usize, 0, n, &mut out[54..]);
             update_win_timer(s, adv, now);
             return build_tcp_hdr(
                 out,
@@ -1015,8 +1022,15 @@ impl TcpState {
                 .min(s.peer_mss as usize)
                 .min(s.peer_win as usize - off);
             if avail > 0 {
-                let base = tier_tx_offset(slot) + off;
-                out[54..54 + avail].copy_from_slice(&pool[base..base + avail]);
+                copy_tx_ring(
+                    pool,
+                    slot,
+                    tx_cap,
+                    s.tx_head as usize,
+                    off,
+                    avail,
+                    &mut out[54..],
+                );
                 let seq = s.seq.wrapping_add(off as u32);
                 s.in_flight += avail as u16;
                 s.last_tx = now;
@@ -1130,8 +1144,7 @@ impl TcpState {
             ),
             Phase::Data => {
                 let n = (s.in_flight as usize).min(s.peer_mss as usize);
-                let base = tier_tx_offset(slot);
-                out[54..54 + n].copy_from_slice(&pool[base..base + n]);
+                copy_tx_ring(pool, slot, tx_cap, s.tx_head as usize, 0, n, &mut out[54..]);
                 update_win_timer(s, adv, now);
                 build_tcp_hdr(
                     out,
@@ -1254,4 +1267,23 @@ fn build_tcp_hdr(
         PROTO_TCP,
         hdr_len + payload_len,
     )
+}
+
+#[inline(never)]
+fn copy_tx_ring(
+    pool: &[u8; TCP_POOL_BYTES],
+    slot: usize,
+    tx_cap: usize,
+    head: usize,
+    off: usize,
+    len: usize,
+    dst: &mut [u8],
+) {
+    let base = tier_tx_offset(slot);
+    let pos = (head + off) % tx_cap;
+    let first = len.min(tx_cap - pos);
+    dst[..first].copy_from_slice(&pool[base + pos..base + pos + first]);
+    if len > first {
+        dst[first..len].copy_from_slice(&pool[base..base + (len - first)]);
+    }
 }

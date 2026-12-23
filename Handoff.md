@@ -3,24 +3,25 @@
 Coordination file for everyone working on this project. Claim a step here
 before starting it; leave the result here when you stop.
 
-## Current state (2026-12-22)
+## Current state (2026-12-23)
 
-- Programme PRs merged to `main`: `fnstack` `73216a3` (PRs #1–#2), `fnipx`
-  `c264f25` (PRs #1–#4), `fndrive` `0e40c5c` (PR #1).
-- FNSTACK v2.0 merged to `main` (PR #3) and hardware-qualified on the
-  DynaBook (FN2_PASS, 2026-12-22); FNAGENTD.COM likewise merged (PR #5)
-  and hardware-qualified the same day (see the FNAGENTD entries below).
-  TCP retransmit fixes F1/F2 plus the FNAGENTD segment-aligned buffer
-  landed 2026-12-22 and are hardware-verified. The throughput sequence
-  that followed is complete: window 2920 -> 8192 (GET up, PUT exposed
-  the ring), FNSTATS.COM diagnostics, RX ring 2 -> 8 slots — final
-  hardware numbers PUT ~114.5 KB/s mean, GET ~72.7 mean, rx_drops Δ0
-  (entries below). Resident ceiling stands at the temporary 0xF000,
-  which the 58,064 B image makes load-bearing. Default-profile
-  adoption remains the owner's separate call, gated on the combined
-  FNUPPER+FNIPX+FNDRIVE run and DHCP renewal (F3); FNFTP has never
-  run live. Still open as records work: freeze-evidence consolidation
-  from wifi-opt-arm-a.
+- Programme PRs merged to `main`: `fnstack` `2ba0c7a` (PRs #1–#37), `fnipx`
+  `c264f25` (PRs #1–#4), `fndrive` `0e40c5c` (PR #1), `dynabook-agentd`
+  `56c9f1bd` (PRs #131–#138).
+- FNSTACK v2.0, `FNAGENTD.COM`, TCP retransmit fixes F1/F2, `FNSTATS.COM`,
+  window `8192/5840`, RX ring `2 -> 8` slots, resident DHCP renewal engine
+  (F3: arm/countdown/forced `RENEW`/re-arm; natural T1 timer unobserved),
+  hardened `FNDHCP.COM`, and live `FNFTP` transfers are all merged and
+  hardware-verified. Profile 4 (`FNUPPER /D` + `FNDHCP`) is the provisional
+  boot default (`MENUDEFAULT 4,3`, PR #37, `CONFIG.BK9` backup).
+- Measured `main` (`2ba0c7a`) `FNUPPER` ELF footprint before this branch:
+  `top = 0xEB20` (`60,192 B`, `paras = 0x0EB2`, `1,248 B` slack under the
+  temporary `0xF000` ceiling). Still open as records work: freeze-evidence
+  consolidation from `wifi-opt-arm-a`.
+- Active branch `feat/perf-and-umb-opts`: circular TX ring (replaces
+  `shift_left` on ACK), TX burst cap `2 -> 4`, slot-1 TX buffer `512 -> 1460 B`,
+  and `api_dispatch` cleanup. Hardware A/B verification (including audio/IRQ11
+  latency with 4-segment bursts and optional 8 -> 6 RX ring test) remains open.
 - Historical baseline (2026-12-16): Specs locked at FNSTACK v0.4, FNDRIVE v0.7,
   FNIPX v0.1 — all owner decisions ruled (see SPEC §8 / FNDRIVE §9). See 0.5c
   for the historical decision; LOADHIGH and IPXNET registration passed on
