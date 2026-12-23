@@ -63,7 +63,7 @@ def icmp_pkt(src_mac, dst_mac, src_ip, dst_ip, itype, code, ident, seq, data):
 
 
 class DosEmu:
-    def __init__(self, image="FNSTACK.COM", tail=b"", upper=False):
+    def __init__(self, image="FNSTACK.COM", tail=b"", upper=False, fake_ath=False):
         self.u = Uc(UC_ARCH_X86, UC_MODE_16)
         self.u.mem_map(0, 0x100000)
         self.base = 0xD0000 if upper else 0x20000
@@ -91,6 +91,15 @@ class DosEmu:
         self.launching = False
         self.step_on_pump = None
         self.clock_step = 0
+        self.clock_div = 1
+        self._pump_count = 0
+        self.fake_ath = fake_ath
+        if fake_ath:
+            # Stand-in for ATH5K.JLM's demand-poll verb: counts calls
+            # at stub+0x10, answers BX=575Ah, AX=0, CF clear, RETF.
+            stub = bytes([0x2E, 0xFF, 0x06, 0x10, 0x00, 0xBB, 0x5A, 0x57, 0x31, 0xC0, 0xF8, 0xCB])
+            self.u.mem_write(0x70000, stub)
+            self.u.mem_write(0x70010, pack("<H", 0))
         self.u.mem_write(self.base + 256, Path(image).read_bytes())
         self.u.mem_write(self.base + 2, pack("<H", (self.base >> 4) + 0x1000))
         if upper:
@@ -204,11 +213,22 @@ class DosEmu:
             else:
                 raise AssertionError(f"unexpected INT 21h AX={a:#x}")
         elif n == 0x2F:
+            if a == 0x1684:
+                # API entry-point query (ATH5K.JLM, ID FD0Ah). A DOS
+                # chain with no matching ID answers ES:DI = 0.
+                self.reg("ES", 0x7000 if self.fake_ath else 0)
+                self.reg("DI", 0)
+                return
             if a == 0xD700 and self.mux is None:
                 return
             if self.clock_step and a in (0xD7F1, 0xD7F2):
-                self.tick = (self.tick + self.clock_step) % 0x1800B0
-                u.mem_write(0x46C, pack("<I", self.tick))
+                # clock_div models hardware: the BIOS tick is wall
+                # time, not per-pump, so a wait sees many stationary
+                # attempts between ticks.
+                self._pump_count += 1
+                if self._pump_count % self.clock_div == 0:
+                    self.tick = (self.tick + self.clock_step) % 0x1800B0
+                    u.mem_write(0x46C, pack("<I", self.tick))
             frame = pack("<HHH", self.reg("IP"), self.reg("CS"), self.reg("FLAGS"))
             self.reg("SP", self.reg("SP") - 6)
             u.mem_write(self.ptr("SS", "SP"), frame)
@@ -293,6 +313,9 @@ class DosEmu:
         self.u.mem_write(0x63100, pack("<H", 32) + bytes(30))
         assert self.api(0x07) == 0
         return unpack("<HH7I", bytes(self.u.mem_read(0x63100, 32)))
+
+    def ath_count(self):
+        return unpack("<H", bytes(self.u.mem_read(0x70010, 2)))[0]
 
     def run_tool(self, image, tail, respond, max_steps=600):
         self.stdout.clear()
@@ -1153,6 +1176,74 @@ def test_12_dhcp_renewal():
     print("PASS 12: DHCP renewal (T1 unicast, ACK re-arm, T2 broadcast rebind, fail-open expiry, RENEW/STATUS, NAK stop)")
 
 
+def test_15_ath_demand_poll():
+    # The ATH5K demand-poll hook: install must find the verb via
+    # the FD0Ah entry query and verify it with one call, and
+    # foreground waits must call it (throttled) while they spin.
+    # The fake JLM counts calls. With no JLM present every other
+    # test in this file proves the absent path changes nothing.
+    e = DosEmu("FNUPPER.COM", tail=b" /D", upper=True, fake_ath=True)
+    assert e.ath_count() == 1, f"install probe should verify the verb once, got {e.ath_count()}"
+    SRV = bytes([10, 10, 0, 1])
+    US = bytes([10, 10, 0, 42])
+
+    def dhcp_reply(mtype, xid, yiaddr):
+        b = bytearray(300)
+        b[0], b[1], b[2] = 2, 1, 6
+        b[4:8] = xid
+        b[16:20] = yiaddr
+        b[28:34] = MAC
+        b[236:240] = bytes([99, 130, 83, 99])
+        opts = bytes([
+            53, 1, mtype,
+            1, 4, 255, 255, 255, 0,
+            3, 4, 10, 10, 0, 1,
+            6, 8, 8, 8, 8, 8, 1, 1, 1, 1,
+            54, 4, 10, 10, 0, 1,
+            255,
+        ])
+        b[240 : 240 + len(opts)] = opts
+        return udp_pkt(PEER_MAC, b"\xff" * 6, SRV, b"\xff" * 4, 67, 68, bytes(b))
+
+    seen = []
+
+    def respond(frames):
+        out = []
+        for f in frames:
+            if f[12:14] == b"\x08\x00" and f[23] == 17 and unpack("!HH", f[34:38]) == (68, 67):
+                xid = f[42:][4:8]
+                if not seen:
+                    seen.append(1)
+                    out.append(dhcp_reply(2, xid, US))
+                elif len(seen) == 1:
+                    seen.append(2)
+                    out.append(dhcp_reply(5, xid, US))
+        return out
+
+    rc, out = e.run_tool("FNDHCP.COM", b"", respond)
+    assert rc == 0 and b"DHCP OK ip=10.10.0.42" in out, (rc, out)
+
+    # A bare recv wait against a divided clock: ~500 attempts per
+    # tick is the hardware shape (the tick is wall time), so the
+    # wait spins stationary attempts and the hook must fire on its
+    # 1-in-64 divider before the 3-tick timeout lands.
+    assert e.api(0x02, 0, 1) == 0
+    tok = e.reg("BX")
+    e.u.mem_write(0x63100, pack("<HHHH4sHHHHI", 24, 3, 9999, 0, b"\0\0\0\0", 0x300, 0x6300, 64, 0, 0))
+    assert e.api(0x10, tok) == 0
+    handle = e.reg("CX")
+    before = e.ath_count()
+    e.clock_step = 1
+    e.clock_div = 500
+    rc = e.api(0x13, tok, handle)
+    e.clock_step = 0
+    e.clock_div = 1
+    assert rc == 0xFF07, hex(rc)
+    n = e.ath_count() - before
+    assert n > 10, f"foreground waits should demand-poll while spinning, got {n}"
+    print(f"PASS 15: ATH demand-poll (probe verified at install; {n} verb calls in one 3-tick wait)")
+
+
 if __name__ == "__main__":
     test_1_dhcp()
     test_2_ping()
@@ -1168,4 +1259,5 @@ if __name__ == "__main__":
     test_12_dhcp_renewal()
     test_13_fndhcp_bat_invocation()
     test_14_fnftp_put()
-    print("ALL 14 FNSTACK v2.0 END-TO-END TESTS PASSED")
+    test_15_ath_demand_poll()
+    print("ALL 15 FNSTACK v2.0 END-TO-END TESTS PASSED")

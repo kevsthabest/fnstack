@@ -80,6 +80,7 @@ def intr(u,n,_):
             u.emu_stop()
         else:raise AssertionError(hex(a))
     elif n==0x2f and a==0xd700 and 'mux' not in globals():pass
+    elif n==0x2f and a==0x1684:reg('ES',0);reg('DI',0)  # API entry query: no JLM here; DOS answers 0
     elif n==0x2f:
         if clock_step and a in (0xd7f1,0xd7f2) and next(clock_gate, True):
             now=int.from_bytes(u.mem_read(0x46c,4),'little')

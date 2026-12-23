@@ -743,6 +743,45 @@ install_go:
 .endif
  movw $0,0x2c
 hook:
+ # Probe the optional ATH5K.JLM demand-poll verb before hooking
+ # vectors: INT 2Fh AX=1684h with BX=FD0Ah returns the JLM entry
+ # in ES:DI, zero when absent. Existence is CF clear plus
+ # BX=575Ah after a call: the verb writes the magic before its
+ # readiness checks, so AX=2 or 5 here (link still settling)
+ # still proves the verb, and each later drain is gated by its
+ # own return code. Absent or unverified leaves the wait loop
+ # exactly as it was without the hook.
+ pushw %ds
+ pushw %es
+ xorw %di,%di
+ movw %di,%es
+ movw $0x1684,%ax
+ movw $0xfd0a,%bx
+ int $0x2f
+ movw %es,%ax
+ orw %di,%ax
+ jz ath_probe_done
+ movw %di,%cs:ath_entry
+ movw %es,%cs:ath_entry+2
+ pushf
+ pusha
+ pushw %ds
+ pushw %es
+ movw $0x30,%ax
+ xorw %bx,%bx
+ lcallw *%cs:ath_entry
+ jc ath_probe_bad
+ cmpw $0x575a,%bx
+ jne ath_probe_bad
+ movb $1,%cs:ath_poll_ok
+ath_probe_bad:
+ popw %es
+ popw %ds
+ popa
+ popf
+ath_probe_done:
+ popw %es
+ popw %ds
 .ifdef UPPER
  callw placement_info
 .endif
