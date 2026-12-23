@@ -820,6 +820,172 @@ def test_8_configure_compat():
     print("PASS 8: configure.py patches v2 FNSTACK.COM and FNUPPER.COM cleanly")
 
 
+def test_12_dhcp_renewal():
+    # Resident renewal engine (F3): FNDHCP arms the granted lease in
+    # the stack (D728); the stack renews at T1 (unicast), rebinds at
+    # T2 (broadcast), fails open at expiry, and stops at a NAK.
+    e = DosEmu("FNSTACK.COM", tail=b" /D")
+    SRV = bytes([10, 10, 0, 1])
+    US = bytes([10, 10, 0, 42])
+
+    def get_lease():
+        e.u.mem_write(0x63100, pack("<H", 20) + bytes(18))
+        assert e.api(0x29) == 0
+        raw = bytes(e.u.mem_read(0x63100, 20))
+        return {
+            "state": raw[2],
+            "pending": raw[3],
+            "secs": unpack("<I", raw[4:8])[0],
+            "server": raw[8:12],
+            "next": unpack("<I", raw[12:16])[0],
+            "left": unpack("<I", raw[16:20])[0],
+        }
+
+    def advance(secs):
+        e.tick = (e.tick + secs * 19) % 0x1800B0
+        e.u.mem_write(0x46C, pack("<I", e.tick))
+
+    def dhcp_reply(mtype, xid, yiaddr, lease_secs=120, dst_mac=None, dst_ip=None):
+        b = bytearray(300)
+        b[0], b[1], b[2] = 2, 1, 6
+        b[4:8] = xid
+        b[16:20] = yiaddr
+        b[28:34] = MAC
+        b[236:240] = bytes([99, 130, 83, 99])
+        opts = bytes([
+            53, 1, mtype,
+            1, 4, 255, 255, 255, 0,
+            3, 4, 10, 10, 0, 1,
+            6, 8, 8, 8, 8, 8, 1, 1, 1, 1,
+            54, 4, 10, 10, 0, 1,
+            51, 4, 0, 0, 0, lease_secs,
+            255,
+        ])
+        b[240 : 240 + len(opts)] = opts
+        return udp_pkt(PEER_MAC, dst_mac or b"\xff" * 6, SRV, dst_ip or b"\xff" * 4, 67, 68, bytes(b))
+
+    offered = [False]
+    acked = [False]
+
+    def respond(frames):
+        out = []
+        for f in frames:
+            if f[12:14] == b"\x08\x00" and f[23] == 17 and unpack("!HH", f[34:38]) == (68, 67):
+                dhcp = f[42:]
+                xid = dhcp[4:8]
+                mtype = dhcp[242]
+                if mtype == 1 and not offered[0]:
+                    offered[0] = True
+                    out.append(dhcp_reply(2, xid, US))
+                elif mtype == 3 and not acked[0]:
+                    acked[0] = True
+                    out.append(dhcp_reply(5, xid, US))
+        return out
+
+    code, out_txt = e.run_tool("FNDHCP.COM", b"", respond)
+    assert code == 0, (code, out_txt)
+    assert b"DHCP OK ip=10.10.0.42" in out_txt and b"lease=120s" in out_txt, out_txt
+    st = get_lease()
+    assert st["state"] == 1 and st["secs"] == 120 and st["server"] == SRV, st
+    assert 100 <= st["left"] <= 120, st
+
+    def bootp_requests():
+        reqs = []
+        for f in e.out:
+            if f[12:14] == b"\x08\x00" and f[23] == 17 and unpack("!HH", f[34:38]) == (68, 67):
+                reqs.append(f)
+        return reqs
+
+    def drive_until_request():
+        # A renewal whose next hop fell out of the ARP cache (entries
+        # age out in ~30 s; a T1 hours into a lease always finds it
+        # cold) starts with an ARP request instead. Answer it, step a
+        # second, and the REQUEST follows.
+        e.poll()
+        for f in list(e.out):
+            if f[12:14] == b"\x08\x06" and f[20:22] == b"\x00\x01" and f[38:42] == SRV:
+                e.inject(arp_pkt(2, PEER_MAC, SRV, MAC, US))
+        if bootp_requests():
+            return
+        advance(2)
+        e.poll()
+
+    # Before T1: silence. At T1: a unicast renewal REQUEST with
+    # ciaddr set and option 54 naming the granting server.
+    e.out.clear()
+    advance(st["left"] - 65)
+    e.poll()
+    assert bootp_requests() == [], "renewal fired before T1"
+    advance(10)
+    e.out.clear()
+    drive_until_request()
+    reqs = bootp_requests()
+    assert len(reqs) == 1, f"expected one T1 renewal, got {len(reqs)}"
+    rq = reqs[0]
+    assert rq[:6] == PEER_MAC and rq[30:34] == SRV, "T1 renewal not unicast to the server"
+    assert rq[42] == 1 and rq[42 + 242] == 3, "not a DHCPREQUEST"
+    assert rq[42 + 12 : 42 + 16] == US, "ciaddr must carry our address"
+    assert bytes([54, 4]) in rq[42:] and SRV in rq[42:], "option 54 missing"
+    xid1 = rq[42 + 4 : 42 + 8]
+    st = get_lease()
+    assert st["state"] == 2 and st["pending"] == 1, st
+
+    # ACK the renewal: re-armed to a fresh full lease.
+    e.out.clear()
+    e.inject(dhcp_reply(5, xid1, US, dst_mac=MAC, dst_ip=US))
+    e.poll()
+    st = get_lease()
+    assert st["state"] == 1 and st["pending"] == 0 and st["left"] >= 115, st
+
+    # This time let T1 pass unanswered; at T2 the request must be a
+    # broadcast rebind with the BROADCAST flag set.
+    advance(st["left"] - 55)
+    e.out.clear()
+    drive_until_request()
+    reqs = bootp_requests()
+    assert len(reqs) == 1 and reqs[0][:6] == PEER_MAC, "second T1 attempt missing"
+    xid2 = reqs[0][42 + 4 : 42 + 8]
+    advance(50)
+    e.out.clear()
+    e.poll()
+    reqs = bootp_requests()
+    assert len(reqs) == 1, f"expected one T2 rebind, got {len(reqs)}"
+    rb = reqs[0]
+    assert rb[:6] == b"\xff" * 6 and rb[30:34] == b"\xff" * 4, "T2 rebind not broadcast"
+    assert rb[42 + 10] == 0x80, "rebind must set the BROADCAST flag"
+    xid3 = rb[42 + 4 : 42 + 8]
+    assert xid3 != xid2, "each attempt needs a fresh xid"
+
+    # Silence through expiry: state EXPIRED, the address is kept
+    # (fail-open), and broadcast retries continue.
+    advance(30)
+    e.out.clear()
+    e.poll()
+    st = get_lease()
+    assert st["state"] == 4 and st["left"] == 0, st
+    assert e.get_config()["local"] == US, "expiry must not drop the address"
+
+    # The tool surface: STATUS reports the state, RENEW nudges an
+    # immediate attempt even in Expired.
+    code, out_txt = e.run_tool("FNDHCP.COM", b" STATUS", lambda frames: [])
+    assert code == 0 and b"state=EXPIRED" in out_txt, out_txt
+    code, out_txt = e.run_tool("FNDHCP.COM", b" RENEW", lambda frames: [])
+    assert code == 0 and b"Renewal requested." in out_txt, out_txt
+    e.out.clear()
+    e.poll()
+    reqs = bootp_requests()
+    assert len(reqs) == 1, "RENEW did not trigger an immediate attempt"
+    xid4 = reqs[0][42 + 4 : 42 + 8]
+
+    # A NAK is the hard stop: address cleared, engine Lost.
+    e.inject(dhcp_reply(6, xid4, US, dst_mac=MAC, dst_ip=US))
+    e.poll()
+    st = get_lease()
+    assert st["state"] == 5, st
+    assert e.get_config()["local"] == bytes(4), "NAK must clear the address"
+    print("PASS 12: DHCP renewal (T1 unicast, ACK re-arm, T2 broadcast rebind, fail-open expiry, RENEW/STATUS, NAK stop)")
+
+
 if __name__ == "__main__":
     test_1_dhcp()
     test_2_ping()
@@ -832,4 +998,5 @@ if __name__ == "__main__":
     test_9_partial_ack_no_instant_rtx()
     test_10_window_update_not_dup_ack()
     test_11_fnstats_tool()
-    print("ALL 11 FNSTACK v2.0 END-TO-END TESTS PASSED")
+    test_12_dhcp_renewal()
+    print("ALL 12 FNSTACK v2.0 END-TO-END TESTS PASSED")

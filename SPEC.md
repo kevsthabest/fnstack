@@ -59,6 +59,19 @@ Full wire/register specification: [`docs/api-contract.md`](docs/api-contract.md)
 - **ARP & routing:** 8-entry ARP cache, 540-tick lazy expiry, traffic-based
   freshness refresh, subnet mask comparison, default gateway routing,
   gratuitous ARP on `D706 SET_CONFIG` (`flags & 1`).
+- **DHCP lease renewal (amendment, owner's decision 2026-12-22):** `FNDHCP`
+  arms the granted lease in the resident stack (`D728`: lease seconds +
+  server id, parsed from the ACK's options 51/54). A resident renewal
+  engine then owns the lease lifetime per RFC 2131 §4.4.5 — unicast
+  `REQUEST` at T1 (lease/2), broadcast rebind at T2 (7/8 lease), driven
+  from the normal pass machinery with the raw BIOS tick unwrapped into
+  a monotonic clock (the tick wraps daily at `0x1800B0`, inside a long
+  lease's horizon). Expiry is fail-open: the address is kept and the
+  rebind retries every ~300 s; an explicit `DHCPNAK` is the only hard
+  stop (address cleared, state `LOST`). `D706 SET_CONFIG` disarms the
+  engine. All lease UX lives in the one tool: `FNDHCP` prints the lease
+  it armed, `FNDHCP STATUS` reads the engine back (`D729`: state,
+  countdowns), `FNDHCP RENEW` forces an immediate attempt (`D72A`).
 - **ICMP:** Automatic Echo Reply responder when `local_ip != 0.0.0.0`, plus
   client Echo Request/Reply API (`D730`/`D731`, 2-entry queue, payload ≤ 64 B).
 - **UDP:** 4 concurrent sockets, ephemeral ports (`49152..65534`), arbitrary
@@ -78,7 +91,7 @@ Full wire/register specification: [`docs/api-contract.md`](docs/api-contract.md)
 | Binary | Role |
 | --- | --- |
 | `FNSTACK.COM` / `FNUPPER.COM` | Resident IPv4 stack (low / LOADHIGH UMB + 3,056 B conventional trampoline) |
-| `FNDHCP.COM` | DHCPv4 client (`DISCOVER`/`OFFER`/`REQUEST`/`ACK`), configures FNSTACK via `D706`, writes `MTCP.CFG`-compatible lease file if requested |
+| `FNDHCP.COM` | DHCPv4 client (`DISCOVER`/`OFFER`/`REQUEST`/`ACK`), configures FNSTACK via `D706`, arms the lease for resident renewal via `D728`, writes `MTCP.CFG`-compatible lease file if requested; `STATUS`/`RENEW` verbs inspect and nudge the renewal engine |
 | `FNPING.COM` | ICMP Echo client using `D730`/`D731` with tick RTT output |
 | `FNDNS.COM` | RFC 1035 DNS A-record resolver (pointer compression supported) via UDP/53 and `dns1`/`dns2` from `D705` |
 | `FNFTP.COM` | FTP client (USER/PASS/PWD/CWD/LIST/RETR/STOR/QUIT over dual TCP control + PASV data streams) |

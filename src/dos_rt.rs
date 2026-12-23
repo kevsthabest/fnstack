@@ -231,6 +231,60 @@ pub fn set_config(cfg: &mut ConfigBlock, garp: bool) -> bool {
     ax == 0
 }
 
+/// The D728 lease block: one 20-byte layout in both directions.
+/// SET carries lease_secs + server_id; GET returns the engine's
+/// state, the armed terms, and second-granularity countdowns.
+#[repr(C, packed)]
+#[derive(Clone, Copy)]
+pub struct LeaseBlock {
+    pub size: u16,
+    pub state: u8,
+    pub pending: u8,
+    pub lease_secs: u32,
+    pub server_id: [u8; 4],
+    pub secs_to_next: u32,
+    pub secs_to_expiry: u32,
+}
+
+impl LeaseBlock {
+    pub const fn new() -> Self {
+        Self {
+            size: 20,
+            state: 0,
+            pending: 0,
+            lease_secs: 0,
+            server_id: [0; 4],
+            secs_to_next: 0,
+            secs_to_expiry: 0,
+        }
+    }
+}
+
+pub fn set_lease(blk: &LeaseBlock) -> bool {
+    let (ax, _, _, _, _) = d7(0xd728, 0, 0, blk as *const LeaseBlock as u16);
+    ax == 0
+}
+
+pub fn get_lease(blk: &mut LeaseBlock) -> bool {
+    blk.size = 20;
+    let (ax, _, _, _, _) = d7(0xd729, 0, 0, blk as *mut LeaseBlock as u16);
+    ax == 0
+}
+
+pub fn renew_now() -> bool {
+    let (ax, _, _, _, _) = d7(0xd72a, 0, 0, 0);
+    ax == 0
+}
+
+/// Case-insensitive byte-slice equality for command-line verbs:
+/// DOS tooling must not be case-sensitive.
+pub fn eq_ci(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b.iter())
+            .all(|(x, y)| x.to_ascii_uppercase() == y.to_ascii_uppercase())
+}
+
 pub fn split_ws<'a>(s: &'a [u8], out: &mut [&'a [u8]]) -> usize {
     let mut count = 0usize;
     let mut i = 0usize;

@@ -81,6 +81,12 @@ dispatch:
  je do_set_config
  cmpb $7,%al
  je do_get_stats
+ cmpb $0x28,%al
+ je do_set_lease
+ cmpb $0x29,%al
+ je do_get_lease
+ cmpb $0x2a,%al
+ je do_simple
  cmpb $0x10,%al
  je do_udp_open
  cmpb $0x11,%al
@@ -172,6 +178,51 @@ do_get_stats:
  movw %si,%di
  movw $api_box+28,%si
  movw $32,%cx
+ rep movsb
+ jmp api_done
+
+do_set_lease:
+ cmpw $0xffec,%si
+ ja api_badarg
+ cmpw $20,%fs:(%si)
+ jne api_badarg
+ pushw %ds
+ pushw %fs
+ popw %ds
+ movw $api_box+28,%di
+ movw $20,%cx
+ rep movsb
+ popw %ds
+ # The lease verbs are clock consumers: stamp api_box+20 with the
+ # BIOS tick, as do_tcp_connect does. Without it the dispatch would
+ # read whatever tick a previous verb left behind.
+ movw $0x40,%ax
+ movw %ax,%es
+ movl %es:0x6c,%edx
+ pushw %cs
+ popw %es
+ movl %edx,api_box+20
+ calll api_dispatch
+ movw %ax,api_ret_ax
+ jmp api_done
+
+do_get_lease:
+ cmpw $0xffec,%si
+ ja api_badarg
+ cmpw $20,%fs:(%si)
+ jne api_badarg
+ movw $0x40,%ax
+ movw %ax,%es
+ movl %es:0x6c,%edx
+ pushw %cs
+ popw %es
+ movl %edx,api_box+20
+ calll api_dispatch
+ pushw %fs
+ popw %es
+ movw %si,%di
+ movw $api_box+28,%si
+ movw $20,%cx
  rep movsb
  jmp api_done
 

@@ -82,6 +82,7 @@ before starting it; leave the result here when you stop.
 | 2026-12-16 | Codex | 0.5c LOADHIGH qualification review | agent/codex/phase0 | released |
 | 2026-12-17 | Luna (FNDRIVE seat) | Coordinated timeout-audit staging to DynaBook via AGENTD | agent/codex/timeout-audit | released |
 | 2026-12-19 | Luna | 0.4d D4 allow_sti fix: outer_sti boundary latch (owner's ruling via FNDRIVE seat) | agent/fnstack/preserve-if-and-telemetry | released |
+| 2026-12-22 | FNSTACK seat | agent/fnstack/dhcp-renewal | DHCP renewal (F3): resident renewal engine in the timer pass, lease fields in config, all lease UX in FNDHCP (single tool ruling, owner 2026-12-22). Option A as proposed. | RELEASED 2026-12-22 (PR merged; see the F3 entry below). |
 
 ## Phase 0 decision update · 0.5c · 2026-12-16
 
@@ -1201,3 +1202,45 @@ LOAD, RECONNECT prints "Reconnected." and STATUS claims
 sees no ATTACH — MAP <alias> <letter>: per workspace is
 required before any drive exists. The status wording
 overstates the state.
+
+### F3 DHCP renewal — SHIPPED offline (2026-12-22)
+
+Owner's ruling: Option A (engine in the stack) with all lease UX in
+the single FNDHCP tool. SPEC §3 amended in this change to match,
+api-contract gained the LeaseBlock section.
+
+Design as built: FNDHCP copies the ACK's option 51/54 into a new
+D728 set-lease verb (20-byte LeaseBlock; D729 get, D72A renew-now).
+The resident engine (src/renew.rs) renews unicast at T1, rebinds
+broadcast at T2, retries ~60 s inside the lease and ~300 s after a
+fail-open expiry, and stops only on an explicit NAK (address
+cleared, state LOST). Replies are consumed in the UDP path only
+while a REQUEST is outstanding and only on the parser's xid/MAC
+match, so FNDHCP's own port-68 exchanges are never stolen. A
+set_config disarms the engine (FNDHCP re-arms right after its own).
+The engine unwraps the raw BIOS tick into a monotonic clock: the
+tick wraps daily at 0x1800B0, inside a long lease's horizon, and a
+raw wrapping comparison would never fire past midnight.
+
+Two integration traps found by the emulator test and fixed in this
+change: entry.S's mux range gate forwarded only verbs <= 0x27 and
+0x30/0x31 (widened to 0x2A), and the new api.S blocks must stamp
+api_box+20 with the BIOS tick themselves, as do_tcp_connect does —
+without it the engine armed against a stale clock left by an
+earlier verb.
+
+Evidence: cargo test --lib 16/16 (6 new engine state-machine
+tests, including the daily-wrap case); test_v2.py 12/12 with the
+new test_12 driving a real FNDHCP exchange at a 120 s lease, then
+T1 unicast (ciaddr + option 54 verified on the wire), ACK re-arm,
+T2 broadcast rebind (BROADCAST flag), fail-open expiry (address
+kept), STATUS/RENEW verbs, NAK stop (address cleared). FNIPX
+interop, FNAGENTD suite, guest pair, fixture, and all 9
+emulate.py variants green. FNUPPER.COM de0cf6be…, FNDHCP.COM
+27f91bef…; resident total 63,248 B (UMB 60,192, top 0xEB20;
++2,128 B over the ring build; ceiling slack 1,248 B).
+
+Hardware leg still owed: stage the new FNUPPER + FNDHCP, boot
+FN2, confirm FNDHCP prints the router's real lease and STATUS
+counts down; the full T1 observation needs a short lease (router
+lease-time change, owner's hand) or a LAZYDOG DHCP server.
