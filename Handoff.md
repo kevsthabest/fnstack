@@ -1551,3 +1551,20 @@ dc6836616de546cad2f823b9c053f3f9ec0eac068c77babd9c1e9c937e81348b
 growth is the hook only). Hardware A/B next: ping
 distribution with FNAGENTD up (baseline avg 41 ms) and the
 solo suite (baseline PUT 65-74 / GET 50-64).
+### ATH demand-poll hook — HARDWARE VERDICT: KEEP (2026-12-23)
+
+One profile-4 boot on the PR build (FNUPPER dc683661).
+Ping from LAZYDOG with FNAGENTD up, 20 samples: min 3,
+avg 6, max 17 ms, 0% loss — against the pre-hook baseline
+min 7, avg 41, max 97, 5% loss. The 18.2 Hz sawtooth is
+gone; waits drain the hardware ring on demand. Solo suite,
+same harness as every A/B: PUT 137.5 (256 KiB) / 164.2
+(1 MiB) / 170-190 endurance KB/s (PR #44 build: 65-74);
+GET 97.9 / 119.4 / 80-126 (was 50-64); sessions 10/10 in
+9.9 s; fails=0, all hash/byte-exact. FNSTATS after the
+whole boot: rx_drops=3 total (earlier boots showed 10-14
+from the boot phase alone), tcp_retrans=6, udp_drops=0.
+Lease BOUND. The hook also beats the old asymmetric solo
+peak (115/95) on the symmetric tiers: at ~6 ms RTT the
+window ceiling is ~700 KB/s and CPU/disk/radio bind first.
+Neon's Path 1 / Path 2 tier work is unnecessary.
