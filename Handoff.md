@@ -1592,3 +1592,10 @@ build's solo numbers (137-190 / 80-126): with the tick
 latency gone, the combined state costs nothing measurable.
 FNSTATS across both cycles: rx_drops +0, tcp_retrans +0,
 udp_drops 0.
+
+### Owner check: DOOM off the network drive (2026-12-23)
+
+The owner ran N:\DOOM\DOOM.EXE from the combined state
+(FNDRIVE + FNAGENTD on the demand-poll build) and reports
+it worked nicely — the real consumer workload, game data
+streaming over FNDRIVE, on the shipped stack.
