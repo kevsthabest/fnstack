@@ -1364,3 +1364,18 @@ on the pre-fix binary with the hardware symptom (rc 1, empty
 output) and GREEN after. Full suite: test_v2 14/14, lib 16/16,
 FNAGENTD, interop, guest pair, fixture, 9 emulate variants.
 New FNFTP.COM 6,080 B, sha256 8db3e3e3….
+
+### FNFTP live leg — PUT re-run (2026-12-23)
+
+Fixed FNFTP.COM 8db3e3e3… staged to C:\FN2 (HASH MATCH),
+dynabook-agentd fnstack2.json re-pinned (PR merged). Live PUT
+in the documented shape (PUT FTPUP.COM C:\FN2\FNUPPER.COM):
+"FTP PUT OK", 59,998 B in 26.6 s (~2.3 KB/s — the data stream
+again takes a low tier behind the daemon's session; functional,
+tier-priced), and the server-side file's SHA-256 equals
+FNUPPER.COM's build hash exactly. LIST confirms both files.
+Bench server torn down (listener killed, port verified closed);
+bench dir and logs remain on LAZYDOG as evidence. FNFTP is now
+live-proven in all three verbs: LIST, GET byte-exact, PUT
+byte-exact. Main CI for the fix merge was still running at
+record time.
