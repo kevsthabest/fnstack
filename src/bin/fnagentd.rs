@@ -390,15 +390,23 @@ fn send_all(conn: u16, mut data: &[u8]) -> bool {
         if esc_pressed() {
             return false;
         }
+        // Offer up to XFER_CAP (5,840 B) per D721 call; the resident stack
+        // clamps to available TX ring room (4,096 B on slots 0-1) and returns
+        // the accepted byte count in req.actual, so partial returns are normal
+        // and each disk read fills the ring in one INT 2Fh round-trip.
         let chunk = data.len().min(XFER_CAP);
         let mut req = Req24::new(18);
         req.set_buf(data.as_ptr(), chunk as u16);
         let (ax, _, _, _, _) = d7(0xd721, tok, conn, &mut req as *mut Req24 as u16);
         if ax == ERR_OK {
-            let n = req.actual as usize;
+            let n = (req.actual as usize).min(chunk);
             if n > 0 {
                 data = &data[n..];
                 last_progress = ticks();
+                continue;
+            }
+            if !conn_alive(conn) || elapsed(ticks(), last_progress) > STALL_TICKS {
+                return false;
             }
         } else if ax == ERR_WOULDBLOCK || ax == ERR_TIMEOUT {
             if !conn_alive(conn) || elapsed(ticks(), last_progress) > STALL_TICKS {
