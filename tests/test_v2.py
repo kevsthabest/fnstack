@@ -810,6 +810,109 @@ def test_11_fnstats_tool():
     print("PASS 11: FNSTATS.COM prints the D707 counters")
 
 
+def test_14_fnftp_put():
+    # FNFTP PUT in the documented shape: PUT [remote] [local], the
+    # same order GET uses. The PUT branch originally opened args[2]
+    # as the local file and sent args[3] as the STOR name — the
+    # transposition survived because only GET had coverage; the
+    # first live leg (2026-12-23) caught it against a real server.
+    # This test is the red/green guard: on the transposed build the
+    # local open targets the remote name and the run dies silently.
+    e = DosEmu("FNSTACK.COM")
+    payload = b"FNSTACK v2 PUT payload 0123456789\r\n" * 50
+    e.files["up.bin"] = bytearray(payload)
+    ctrl_port = [0]
+    ctrl_seq = [100]
+    ctrl_cmd = [b""]
+    ctrl_pending = [b"220 Test FTP ready\r\n"]
+    ctrl_est = [False]
+    ctrl_ack = [0]
+    data_seq = [500]
+    data_ack = [0]
+    stor_line = [b""]
+    received = [b""]
+    sent_226 = [False]
+
+    def respond(frames):
+        out = []
+        for f in frames:
+            if f[12:14] == b"\x08\x06" and f[20:22] == b"\x00\x01":
+                out.append(arp_pkt(2, PEER_MAC, PEER_IP, MAC, LOCAL_IP))
+                continue
+            if f[12:14] != b"\x08\x00" or f[23] != 6:
+                continue
+            sport, dport, seq, ack = unpack("!HHII", f[34:46])
+            hlen = (f[46] >> 4) * 4
+            flags = f[47]
+            ip_len = unpack("!H", f[16:18])[0]
+            body = f[34 + hlen : 14 + ip_len]
+            if dport == 21:
+                ctrl_port[0] = sport
+                if flags & 2:
+                    ctrl_ack[0] = seq + 1
+                    out.append(tcp_pkt(PEER_MAC, MAC, PEER_IP, LOCAL_IP, 21, sport, ctrl_seq[0], ctrl_ack[0], 0x12))
+                    ctrl_seq[0] += 1
+                    ctrl_est[0] = True
+                elif flags & 1:
+                    ctrl_ack[0] = seq + 1
+                    out.append(tcp_pkt(PEER_MAC, MAC, PEER_IP, LOCAL_IP, 21, sport, ctrl_seq[0], ctrl_ack[0], 0x11))
+                    ctrl_seq[0] += 1
+                else:
+                    if body:
+                        ctrl_ack[0] = seq + len(body)
+                        ctrl_cmd[0] += body
+                        while b"\r\n" in ctrl_cmd[0]:
+                            line, ctrl_cmd[0] = ctrl_cmd[0].split(b"\r\n", 1)
+                            if line.startswith(b"USER"):
+                                ctrl_pending[0] += b"331 Password\r\n"
+                            elif line.startswith(b"PASS"):
+                                ctrl_pending[0] += b"230 Logged in\r\n"
+                            elif line.startswith(b"TYPE"):
+                                ctrl_pending[0] += b"200 Binary\r\n"
+                            elif line.startswith(b"PASV"):
+                                ctrl_pending[0] += b"227 Entering Passive Mode (192,0,2,1,195,149)\r\n"
+                            elif line.startswith(b"STOR"):
+                                stor_line[0] = line
+                                ctrl_pending[0] += b"150 Opening data\r\n"
+                            elif line.startswith(b"QUIT"):
+                                ctrl_pending[0] += b"221 Bye\r\n"
+                    if ctrl_pending[0]:
+                        send = ctrl_pending[0]
+                        ctrl_pending[0] = b""
+                        out.append(tcp_pkt(PEER_MAC, MAC, PEER_IP, LOCAL_IP, 21, sport, ctrl_seq[0], ctrl_ack[0], 0x18, data=send))
+                        ctrl_seq[0] += len(send)
+                    elif body:
+                        out.append(tcp_pkt(PEER_MAC, MAC, PEER_IP, LOCAL_IP, 21, sport, ctrl_seq[0], ctrl_ack[0], 0x10))
+            elif dport == 50069:
+                if flags & 2:
+                    data_ack[0] = seq + 1
+                    out.append(tcp_pkt(PEER_MAC, MAC, PEER_IP, LOCAL_IP, 50069, sport, data_seq[0], data_ack[0], 0x12))
+                    data_seq[0] += 1
+                elif flags & 1:
+                    data_ack[0] = seq + 1 + len(body)
+                    out.append(tcp_pkt(PEER_MAC, MAC, PEER_IP, LOCAL_IP, 50069, sport, data_seq[0], data_ack[0], 0x11))
+                    data_seq[0] += 1
+                    if not sent_226[0]:
+                        sent_226[0] = True
+                        ctrl_pending[0] += b"226 Transfer complete\r\n"
+                elif body:
+                    received[0] += body
+                    data_ack[0] = seq + len(body)
+                    out.append(tcp_pkt(PEER_MAC, MAC, PEER_IP, LOCAL_IP, 50069, sport, data_seq[0], data_ack[0], 0x10))
+        if ctrl_est[0] and ctrl_pending[0]:
+            send = ctrl_pending[0]
+            ctrl_pending[0] = b""
+            out.append(tcp_pkt(PEER_MAC, MAC, PEER_IP, LOCAL_IP, 21, ctrl_port[0], ctrl_seq[0], ctrl_ack[0], 0x18, data=send))
+            ctrl_seq[0] += len(send)
+        return out
+
+    code, txt = e.run_tool("FNFTP.COM", b" 192.0.2.1 PUT remote.bin up.bin", respond, max_steps=1200)
+    assert code == 0 and b"FTP PUT OK" in txt, (code, txt)
+    assert stor_line[0] == b"STOR remote.bin", stor_line[0]
+    assert received[0] == payload, (len(received[0]), len(payload))
+    print("PASS 14: FNFTP.COM PUT (documented [remote] [local] order; STOR name and bytes exact)")
+
+
 def test_13_fndhcp_bat_invocation():
     # The RUNFN2.BAT shape: FNUPPER in /D mode and FNDHCP called
     # with a lease-file argument. The full flow must land — config
@@ -1064,4 +1167,5 @@ if __name__ == "__main__":
     test_11_fnstats_tool()
     test_12_dhcp_renewal()
     test_13_fndhcp_bat_invocation()
-    print("ALL 13 FNSTACK v2.0 END-TO-END TESTS PASSED")
+    test_14_fnftp_put()
+    print("ALL 14 FNSTACK v2.0 END-TO-END TESTS PASSED")
