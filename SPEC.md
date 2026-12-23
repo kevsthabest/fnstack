@@ -79,10 +79,18 @@ Full wire/register specification: [`docs/api-contract.md`](docs/api-contract.md)
   `224.0.0.0/4`, `0.0.0.0` source for DHCP), true sender IP/port on receive,
   optional deferred far callbacks, shared datagram pool capped at 2 per socket.
 - **TCP:** 4 concurrent streams (client `D720` + server `D724`/`D725`),
-  MSS = `1460`, tiered circular RX/TX rings, pipelined TX append while segments
-  are in flight, up to 2 segments emitted per pass, 3-dup-ACK fast retransmit,
-  `D726` immediate RST abort, `D727` info query. Listeners hold no stream slot
-  until an inbound SYN arrives.
+  MSS = `1460`, symmetric slot 0/1 circular RX/TX rings (`4380`/`4096` B each;
+  `256`/`256` B on slots 2–3), round-robin `drive_tx` scheduling, pipelined TX
+  append while segments are in flight, up to 4 segments emitted per pass,
+  3-dup-ACK fast retransmit, `D726` immediate RST abort, `D727` info query.
+  Listeners hold no stream slot until an inbound SYN arrives.
+- **Foreground demand-poll hook (amendment, 2026-12-23):** At install time
+  (`.init`), FNSTACK probes `INT 2Fh AX=1684h / BX=0FD0Ah` and verifies
+  `ATH5K.JLM` demand-poll verb `0x30` (`CF=0, BX=575Ah`). When present,
+  foreground blocking waits (`wait.S`) issue a busy-guarded, 1-in-64 throttled
+  demand-poll on stationary-clock attempts (never inside ISRs), breaking the
+  `18.2 Hz` polling floor without re-enabling card IRQs. Absent verb leaves
+  waits unchanged.
 - **Diagnostics:** `D707` 32-byte stats counters; `/D` DHCP-ready startup flag;
   `/T` legacy self-test against `peer_ip` (`8023`/`8024`).
 
