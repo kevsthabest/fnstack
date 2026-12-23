@@ -1244,3 +1244,14 @@ Hardware leg still owed: stage the new FNUPPER + FNDHCP, boot
 FN2, confirm FNDHCP prints the router's real lease and STATUS
 counts down; the full T1 observation needs a short lease (router
 lease-time change, owner's hand) or a LAZYDOG DHCP server.
+
+### F3 staging (2026-12-22)
+
+FNUPPER.COM de0cf6be… and FNDHCP.COM 27f91bef… staged to
+C:\FN2 via FNAGENTD, on-machine HASH MATCH both. dynabook-agentd
+fnstack2.json re-pinned to the renewal builds (PR merged).
+Main CI for the F3 merge was still running at record time.
+Hardware leg: next FN2 boot's FNDHCP line will print the
+router's real lease term; STATUS countdown readable via
+FNAGENTD EXEC. Full T1 observation awaits a short lease
+(router setting, owner's hand, or a LAZYDOG DHCP server).
