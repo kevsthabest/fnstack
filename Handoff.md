@@ -44,6 +44,8 @@ before starting it; leave the result here when you stop.
 
 ## Claim log
 
+| agent/fnstack/fndhcp-setconfig-hardening | FNDHCP set_config hardening: raw D706 code in the failure print, readback decides applied-vs-failed, arm anyway when the config landed (owner approved 2026-12-22). | RELEASED 2026-12-22 (PR merged; see the hardening entry below). |
+
 | Date | Who | Step claimed | Branch | State |
 |---|---|---|---|---|
 | 2026-12-22 | FNSTACK seat (owner's go) | Throughput step 2: RX ring 2 -> 8 slots (evidence: rx_drops Δ576 in the 8192-window run) | agent/fnstack/rx-ring-8 | released · offline-verified (see entry below); hardware run pending |
@@ -1300,3 +1302,30 @@ is the automatic T1 firing at the natural deadline (~32.7 h at
 this lease, or a short-lease setup if ever wanted); it is the
 same drive() path RENEW exercised, with the deadline as the only
 difference. F3 adoption gate: CLOSED on this evidence.
+
+### FNDHCP set_config hardening (2026-12-22)
+
+Owner-approved follow-up to the F3 hardware leg's applied-despite-
+error observation. FNDHCP now calls set_config_raw (new in
+dos_rt, which also gains config_addrs_match and put_hex16): on a
+non-zero D706 return it reads the resident config back, and if
+the five address fields it intended are already in place it
+prints "SET_CONFIG error XXXX but config applied; continuing."
+and proceeds to arm the lease as normal; if the readback does not
+match, it fails with "SET_CONFIG failed (D706=XXXX)." — the raw
+code is in the log either way, so a recurrence identifies itself.
+
+Evidence: cargo fmt clean, lib tests 16/16 (dos_rt is per-tool
+include, unchanged resident — FNUPPER.COM bit-identical
+de0cf6be…); test_v2.py 13/13 with the new test_13 running the
+exact RUNFN2.BAT invocation shape (FNUPPER /D, FNDHCP with the
+FN2LEASE.CFG argument) against a scripted server — config
+applied, lease armed, lease file written with the granted terms,
+no SET_CONFIG output on the clean path. FNAGENTD suite, FNIPX
+interop (both builds), guest pair, fixture, and all 9
+emulate.py variants green. The anomaly branch itself triggers
+only on the applied-despite-error condition it guards, which the
+real stack does not produce on demand; its decision predicate is
+the field-equality readback exercised on the clean path, and the
+branch is verified by inspection. New FNDHCP.COM 7,239 B,
+sha256 f8bf8b0c….

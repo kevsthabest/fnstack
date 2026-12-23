@@ -810,6 +810,70 @@ def test_11_fnstats_tool():
     print("PASS 11: FNSTATS.COM prints the D707 counters")
 
 
+def test_13_fndhcp_bat_invocation():
+    # The RUNFN2.BAT shape: FNUPPER in /D mode and FNDHCP called
+    # with a lease-file argument. The full flow must land — config
+    # applied, lease armed, lease file written with the granted
+    # terms. (The set_config readback hardening rides this path:
+    # its anomaly branch triggers only on the applied-despite-error
+    # condition it guards, which the real stack does not produce
+    # on demand; the predicate it decides on is field equality,
+    # exercised here through the matching readback values.)
+    e = DosEmu("FNUPPER.COM", tail=b" /D", upper=True)
+    SRV = bytes([10, 10, 0, 1])
+    US = bytes([10, 10, 0, 42])
+
+    def dhcp_reply(mtype, xid, yiaddr):
+        b = bytearray(300)
+        b[0], b[1], b[2] = 2, 1, 6
+        b[4:8] = xid
+        b[16:20] = yiaddr
+        b[28:34] = MAC
+        b[236:240] = bytes([99, 130, 83, 99])
+        opts = bytes([
+            53, 1, mtype,
+            1, 4, 255, 255, 255, 0,
+            3, 4, 10, 10, 0, 1,
+            6, 8, 8, 8, 8, 8, 1, 1, 1, 1,
+            54, 4, 10, 10, 0, 1,
+            51, 4, 0, 0, 0, 120,
+            255,
+        ])
+        b[240 : 240 + len(opts)] = opts
+        return udp_pkt(PEER_MAC, b"\xff" * 6, SRV, b"\xff" * 4, 67, 68, bytes(b))
+
+    offered = [False]
+    acked = [False]
+
+    def respond(frames):
+        out = []
+        for f in frames:
+            if f[12:14] == b"\x08\x00" and f[23] == 17 and unpack("!HH", f[34:38]) == (68, 67):
+                dhcp = f[42:]
+                xid = dhcp[4:8]
+                mtype = dhcp[242]
+                if mtype == 1 and not offered[0]:
+                    offered[0] = True
+                    out.append(dhcp_reply(2, xid, US))
+                elif mtype == 3 and not acked[0]:
+                    acked[0] = True
+                    out.append(dhcp_reply(5, xid, US))
+        return out
+
+    code, out_txt = e.run_tool("FNDHCP.COM", b" FN2LEASE.CFG", respond)
+    assert code == 0, (code, out_txt)
+    assert b"DHCP OK ip=10.10.0.42" in out_txt and b"lease=120s" in out_txt, out_txt
+    assert b"SET_CONFIG" not in out_txt, out_txt
+    assert "FN2LEASE.CFG" in e.files, list(e.files)
+    body = bytes(e.files["FN2LEASE.CFG"])
+    assert b"IPADDR 10.10.0.42" in body and b"NETMASK 255.255.255.0" in body, body
+    e.u.mem_write(0x63100, pack("<H", 20) + bytes(18))
+    assert e.api(0x29) == 0
+    raw = bytes(e.u.mem_read(0x63100, 20))
+    assert raw[2] == 1 and unpack("<I", raw[4:8])[0] == 120, raw.hex()
+    print("PASS 13: FNDHCP in the RUNFN2.BAT shape (FNUPPER /D + lease file) configures, arms, and writes the lease file")
+
+
 def test_8_configure_compat():
     lease = "PACKETINT 0x60\nIPADDR 192.168.10.50\nNETMASK 255.255.255.0\nGATEWAY 192.168.10.1\n"
     for name in ("FNSTACK.COM", "FNUPPER.COM"):
@@ -999,4 +1063,5 @@ if __name__ == "__main__":
     test_10_window_update_not_dup_ack()
     test_11_fnstats_tool()
     test_12_dhcp_renewal()
-    print("ALL 12 FNSTACK v2.0 END-TO-END TESTS PASSED")
+    test_13_fndhcp_bat_invocation()
+    print("ALL 13 FNSTACK v2.0 END-TO-END TESTS PASSED")

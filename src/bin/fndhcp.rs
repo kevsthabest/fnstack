@@ -172,9 +172,27 @@ pub extern "C" fn rust_main() -> u32 {
     cfg.gateway = ack_lease.gateway;
     cfg.dns1 = ack_lease.dns1;
     cfg.dns2 = ack_lease.dns2;
-    if !set_config(&mut cfg, true) {
-        puts(b"SET_CONFIG failed.\r\n");
-        return 1;
+    let sc_rc = set_config_raw(&mut cfg, true);
+    if sc_rc != 0 {
+        // The 2026-12-22 FN2 boot produced a set_config that
+        // reported failure while the configuration demonstrably
+        // landed: the machine came up on the leased address with
+        // this tool already exited, so the lease was never armed.
+        // A bare error return is therefore not proof of what the
+        // resident holds — read the config back and let it decide.
+        // The raw code is printed either way, so a recurrence names
+        // itself instead of stranding the next diagnosis.
+        let mut back = ConfigBlock::new();
+        if get_config(&mut back) && config_addrs_match(&cfg, &back) {
+            puts(b"SET_CONFIG error ");
+            put_hex16(sc_rc);
+            puts(b" but config applied; continuing.\r\n");
+        } else {
+            puts(b"SET_CONFIG failed (D706=");
+            put_hex16(sc_rc);
+            puts(b").\r\n");
+            return 1;
+        }
     }
 
     // Hand the granted lease to the resident renewal engine. The
