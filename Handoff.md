@@ -1405,3 +1405,10 @@ the FN2 tail replaced it as designed. Lease engine BOUND
 (lease 196,176 s, T1 at half, counting down); FNSTATS shows
 traffic flowing with zero TCP retransmissions. Profile 4 is
 a working standing boot option; the menu default remains 1.
+
+### Boot default is now profile 4 (2026-12-23)
+
+On the owner's word, MENUDEFAULT changed 1,3 -> 4,3: an
+untouched boot now lands on the FNSTACK v2 profile. Recorded
+as provisional ("for now"). Pre-change CONFIG.SYS backed up
+as C:\CONFIG.BK9; the written file was readback-verified.
