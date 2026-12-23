@@ -802,11 +802,10 @@ print('PASS BIOS tick scheduling, same-tick suppression, chained return and RX-o
 # simulated by peer silence after the reopening ACK is emitted.
 assert api(2,0,2)==0
 conn,seq=connect_stream()
-# Fill amount is the slot-0 RX cap (8192 since the 2026-12-22 window raise).
-data=(bytes(range(256))*33)[:8192]
-# The RX ring holds 2 frames and a poll drains one, so poll after
-# every segment to keep an offer slot free.
-for off in range(0,8192,1460):
+# Fill amount is the slot-0 RX cap (4380 under the symmetric (4380, 4096) split).
+data=(bytes(range(256))*18)[:4380]
+# The RX ring holds 8 frames and a poll drains one; poll after each segment.
+for off in range(0,4380,1460):
     inject(segment(0xffffffff+off,seq,24,data[off:off+1460]))
     poll()
 poll()
@@ -815,26 +814,26 @@ stream_request(16)
 assert api(0x22,2,conn)==0 and u.mem_read(0x63300,16)==data[:16]
 assert out[-1][48:50]==bytes(2)
 buf=bytearray()
-while len(buf)<8176:
-    want=min(256,8176-len(buf))
+while len(buf)<4364:
+    want=min(256,4364-len(buf))
     stream_request(want)
     assert api(0x22,2,conn)==0
     got=int.from_bytes(u.mem_read(0x63112,2),'little')
     buf+=u.mem_read(0x63300,got)
 assert bytes(buf)==data[16:]
-assert out[-1][48:50]==pack('!H',8192)
+assert out[-1][48:50]==pack('!H',4380)
 t0=int.from_bytes(u.mem_read(0x46c,4),'little')
 seen=len(out)
 for due,count in ((3,1),(9,2),(18,3)):
     u.mem_write(0x46c,pack('<I',t0+due))
     poll()
-    assert len(out)==seen+count and out[-1][48:50]==pack('!H',8192)
+    assert len(out)==seen+count and out[-1][48:50]==pack('!H',4380)
 u.mem_write(0x46c,pack('<I',t0+40))
 poll()
 assert len(out)==seen+3
-inject(segment(0xffffffff+8192,seq,24,b'12345678'))
+inject(segment(0xffffffff+4380,seq,24,b'12345678'))
 poll()
-assert out[-1][48:50]==pack('!H',8184)
+assert out[-1][48:50]==pack('!H',4372)
 seen=len(out)
 u.mem_write(0x46c,pack('<I',t0+80))
 poll()
@@ -842,7 +841,7 @@ assert len(out)==seen
 stream_request(8)
 assert api(0x22,2,conn)==0 and u.mem_read(0x63300,8)==b'12345678'
 assert api(0x23,2,conn)==0xff06 and out[-1][47]==17
-inject(segment(0xffffffff+8200,seq+1,17))
+inject(segment(0xffffffff+4388,seq+1,17))
 assert api(0x23,2,conn)==0
 assert api(3,2)==0
 print('PASS window suppression, bounded re-advertisement, receive-progress cancel')

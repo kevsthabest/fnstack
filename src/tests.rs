@@ -634,15 +634,15 @@ fn tcp_tx_ring_wraparound() {
     let _ = s.step(false, 3, &synack, &mut upool, &mut tpool, &mut out);
     let h = s.tcp.finish_connect_poll(0).unwrap();
 
-    // Fill 4,500 B, send + ACK it to advance tx_head past mid-buffer.
-    let mut payload1 = vec![0u8; 4500];
+    // Fill 3,000 B, send + ACK it to advance tx_head past mid-buffer (cap = 4,096 B).
+    let mut payload1 = vec![0u8; 3000];
     for (i, b) in payload1.iter_mut().enumerate() {
         *b = (i % 251) as u8;
     }
-    assert_eq!(s.tcp.send_data(1, h, &payload1, &mut tpool), Ok(4500));
+    assert_eq!(s.tcp.send_data(1, h, &payload1, &mut tpool), Ok(3000));
     let mut seq = iss + 1;
     let mut sent = 0usize;
-    while sent < 4500 {
+    while sent < 3000 {
         let (n, _) = s.step(false, 4, &[], &mut upool, &mut tpool, &mut out);
         assert!(n > 54);
         let plen = n - 54;
@@ -665,10 +665,10 @@ fn tcp_tx_ring_wraparound() {
         &[],
     );
     let _ = s.step(false, 5, &ack1, &mut upool, &mut tpool, &mut out);
-    assert_eq!(s.tcp.streams[0].tx_head, 4500);
+    assert_eq!(s.tcp.streams[0].tx_head, 3000);
     assert_eq!(s.tcp.streams[0].tx_len, 0);
 
-    // Now write 2,920 B (wraps past 5,840 B boundary) and verify exact byte-for-byte emission.
+    // Now write 2,920 B (wraps past 4,096 B boundary) and verify exact byte-for-byte emission.
     let mut payload2 = vec![0u8; 2920];
     for (i, b) in payload2.iter_mut().enumerate() {
         *b = (0xA5u8).wrapping_add((i % 97) as u8);
@@ -698,11 +698,88 @@ fn tcp_tx_ring_wraparound() {
         &[],
     );
     let _ = s.step(false, 7, &ack2, &mut upool, &mut tpool, &mut out);
-    assert_eq!(s.tcp.streams[0].tx_head, (4500 + 2920) % 5840);
+    assert_eq!(s.tcp.streams[0].tx_head, (3000 + 2920) % 4096);
     assert_eq!(s.tcp.streams[0].tx_len, 0);
 
-    // Verify slot 1 accepts a full 1xMSS (1,460 B) write.
-    assert_eq!(TCP_TIERS[1].1, TCP_MSS);
+    // Verify slots 0 and 1 share the symmetric (4380, 4096) tier split.
+    assert_eq!(TCP_TIERS[0], (3 * TCP_MSS, 4096));
+    assert_eq!(TCP_TIERS[1], (3 * TCP_MSS, 4096));
+}
+
+#[test]
+fn tcp_drive_tx_round_robin() {
+    let mut s = Stack::new();
+    s.mac = MAC_A;
+    s.cfg.local_ip = IP_A;
+    s.cfg.netmask = [255, 255, 255, 0];
+    s.arp.learn(IP_B, MAC_B, 1);
+    let mut upool = [0u8; UDP_POOL_BYTES];
+    let mut tpool = [0u8; TCP_POOL_BYTES];
+    let mut out = [0u8; 1514];
+
+    // Open two concurrent streams (slot 0 -> port 8081, slot 1 -> port 8082).
+    let mut handles = [0u16; 2];
+    let mut tick = 2u32;
+    for (idx, dport) in [8081u16, 8082u16].into_iter().enumerate() {
+        let _ = s.tcp.connect_start_or_poll(1, 0, dport, IP_B, &s.cfg, tick);
+        tick += 1;
+        let (n, _) = s.step(false, tick, &[], &mut upool, &mut tpool, &mut out);
+        assert!(n >= 54 && out[47] == 0x02);
+        let lp = u16::from_be_bytes([out[34], out[35]]);
+        let iss = u32::from_be_bytes([out[38], out[39], out[40], out[41]]);
+        let synack = make_tcp_frame(
+            MAC_B,
+            MAC_A,
+            IP_B,
+            IP_A,
+            dport,
+            lp,
+            500,
+            iss + 1,
+            0x12,
+            16384,
+            &[2, 4, 0x05, 0xb4],
+            &[],
+        );
+        tick += 1;
+        let _ = s.step(false, tick, &synack, &mut upool, &mut tpool, &mut out);
+        handles[idx] = s.tcp.finish_connect_poll(idx).unwrap();
+    }
+    let (h0, h1) = (handles[0], handles[1]);
+    // Drain any remaining handshake ACKs.
+    tick += 1;
+    for _ in 0..4 {
+        let _ = s.step(false, tick, &[], &mut upool, &mut tpool, &mut out);
+    }
+
+    // Queue 2xMSS on both streams and verify emissions alternate between slot 0 and slot 1.
+    let buf0 = vec![0x11u8; 2920];
+    let buf1 = vec![0x22u8; 2920];
+    assert_eq!(s.tcp.send_data(1, h0, &buf0, &mut tpool), Ok(2920));
+    assert_eq!(s.tcp.send_data(1, h1, &buf1, &mut tpool), Ok(2920));
+
+    let mut dports = Vec::new();
+    let mut mores = Vec::new();
+    tick += 1;
+    for _ in 0..4 {
+        let (n, more) = s.step(false, tick, &[], &mut upool, &mut tpool, &mut out);
+        assert_eq!(n, 54 + 1460);
+        dports.push(u16::from_be_bytes([out[36], out[37]]));
+        mores.push(more);
+    }
+    assert_ne!(
+        dports[0], dports[1],
+        "slot 0 must not starve slot 1: {dports:?}"
+    );
+    assert_eq!(
+        dports[0], dports[2],
+        "round-robin should alternate: {dports:?}"
+    );
+    assert_eq!(
+        dports[1], dports[3],
+        "round-robin should alternate: {dports:?}"
+    );
+    assert_eq!(mores, vec![true, true, true, false]);
 }
 
 #[test]

@@ -14,13 +14,13 @@ pub const TCP_RTO_BASE: u32 = 19;
 
 // Tiered (rx_cap, tx_cap) buffers per stream slot.
 pub const TCP_TIERS: [(usize, usize); TCP_STREAMS] = [
-    (8192, 5840), // slot 0: 8 KiB RX, 4xMSS TX (14,032 B)
-    (1460, 1460), // slot 1: 1xMSS RX, 1xMSS TX (2,920 B)
+    (4380, 4096), // slot 0: 3xMSS RX, 4 KiB TX (8,476 B)
+    (4380, 4096), // slot 1: 3xMSS RX, 4 KiB TX (8,476 B)
     (256, 256),   // slot 2: 512 B
     (256, 256),   // slot 3: 512 B
 ];
 
-pub const TCP_POOL_BYTES: usize = 14032 + 2920 + 512 + 512;
+pub const TCP_POOL_BYTES: usize = 8476 + 8476 + 512 + 512;
 
 pub const fn tier_rx_offset(slot: usize) -> usize {
     let mut off = 0usize;
@@ -173,6 +173,7 @@ pub struct TcpState {
     listen_gen: u16,
     next_ephemeral: u16,
     seq_seed: u32,
+    rr_next: u8,
 }
 
 impl TcpState {
@@ -184,6 +185,7 @@ impl TcpState {
             listen_gen: 0,
             next_ephemeral: 49152,
             seq_seed: 100003,
+            rr_next: 0,
         }
     }
 
@@ -580,6 +582,7 @@ impl TcpState {
         ) && self.streams[slot].peer_mac != [0; 6]
         {
             self.streams[slot].send_rst = true;
+            self.rr_next = slot as u8;
             Some(slot)
         } else {
             self.streams[slot].clear();
@@ -869,7 +872,7 @@ impl TcpState {
         true
     }
 
-    /// Emits at most one frame across all active streams. Returns `(frame_len, has_more_tx)`.
+    /// Emits at most one frame across all active streams (round-robin). Returns `(frame_len, has_more_tx)`.
     pub fn drive_tx(
         &mut self,
         now: u32,
@@ -880,12 +883,20 @@ impl TcpState {
         out: &mut Frame,
         stats: &mut Stats,
     ) -> (usize, bool) {
-        for slot in 0..TCP_STREAMS {
+        let start = (self.rr_next as usize) % TCP_STREAMS;
+        for off in 0..TCP_STREAMS {
+            let slot = (start + off) % TCP_STREAMS;
             let len = self.drive_slot(slot, now, cfg, arp, my_mac, pool, out, stats);
             if len > 0 {
-                let s = &self.streams[slot];
-                let more =
-                    s.phase == Phase::Data && s.tx_len > s.in_flight && s.in_flight < s.peer_win;
+                self.rr_next = ((slot + 1) % TCP_STREAMS) as u8;
+                let mut more = false;
+                for s in &self.streams {
+                    if s.phase == Phase::Data && s.tx_len > s.in_flight && s.in_flight < s.peer_win
+                    {
+                        more = true;
+                        break;
+                    }
+                }
                 return (len, more);
             }
         }
