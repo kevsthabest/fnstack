@@ -4,7 +4,7 @@ use crate::consumers::Consumers;
 use crate::dhcp::{
     build_request, parse_reply, DHCPACK, DHCPDISCOVER, DHCPOFFER, DHCPREQUEST, DHCP_MAGIC,
 };
-use crate::dns::{build_query, parse_a_record};
+use crate::dns::{build_query, parse_a_record, resolve, valid_hostname, DnsUdp, ResolveError};
 use crate::ftp::{parse_code, parse_ipv4, parse_pasv};
 use crate::icmp::{IcmpState, ICMP_MAX_PAYLOAD};
 use crate::stack::Stack;
@@ -850,6 +850,127 @@ fn dhcp_dns_ftp_codecs() {
     assert_eq!(parse_ipv4(b"192.168.1.42"), Some([192, 168, 1, 42]));
     assert_eq!(parse_ipv4(b"256.0.0.1"), None);
     let _ = build_arp;
+}
+
+/// In-memory `DnsUdp` for `resolve`: records what was sent and plays
+/// back scripted replies, one per poll. An empty script models a
+/// server that never answers.
+struct ScriptUdp {
+    send_ok: bool,
+    replies: Vec<Vec<u8>>,
+    sent: Vec<u8>,
+    server: [u8; 4],
+    polls: usize,
+}
+
+impl ScriptUdp {
+    fn new(send_ok: bool, replies: Vec<Vec<u8>>) -> Self {
+        Self {
+            send_ok,
+            replies,
+            sent: Vec::new(),
+            server: [0; 4],
+            polls: 0,
+        }
+    }
+}
+
+impl DnsUdp for ScriptUdp {
+    fn send_to(&mut self, server: [u8; 4], pkt: &[u8]) -> bool {
+        self.server = server;
+        self.sent = pkt.to_vec();
+        self.send_ok
+    }
+
+    fn recv(&mut self, buf: &mut [u8]) -> Option<usize> {
+        self.polls += 1;
+        if self.replies.is_empty() {
+            return None;
+        }
+        let r = self.replies.remove(0);
+        buf[..r.len()].copy_from_slice(&r);
+        Some(r.len())
+    }
+}
+
+fn dns_a_reply(txid: u16, ip: [u8; 4]) -> Vec<u8> {
+    let mut q = [0u8; 64];
+    let qn = build_query(&mut q, txid, b"example.com").unwrap();
+    let mut resp = q[..qn].to_vec();
+    resp[2] = 0x81;
+    resp[3] = 0x80;
+    resp[7] = 1;
+    resp.extend_from_slice(&[0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4]);
+    resp.extend_from_slice(&ip);
+    resp
+}
+
+#[test]
+fn dns_resolve_shared_exchange() {
+    // Immediate answer: one poll, query carried the caller's TXID
+    // and went to the server the caller picked.
+    let mut udp = ScriptUdp::new(true, vec![dns_a_reply(0x1234, [93, 184, 216, 34])]);
+    assert_eq!(
+        resolve(&mut udp, [8, 8, 8, 8], b"example.com", 0x1234),
+        Ok([93, 184, 216, 34])
+    );
+    assert_eq!(udp.server, [8, 8, 8, 8]);
+    assert_eq!(&udp.sent[0..2], &0x1234u16.to_be_bytes());
+    assert_eq!(udp.polls, 1);
+
+    // A stale datagram (wrong TXID) is parsed, rejected, and does
+    // not spend the exchange: the next poll still gets its chance.
+    let mut udp = ScriptUdp::new(
+        true,
+        vec![
+            dns_a_reply(0x9999, [10, 0, 0, 1]),
+            dns_a_reply(0x1234, [93, 184, 216, 34]),
+        ],
+    );
+    assert_eq!(
+        resolve(&mut udp, [8, 8, 8, 8], b"example.com", 0x1234),
+        Ok([93, 184, 216, 34])
+    );
+    assert_eq!(udp.polls, 2);
+
+    // Send refusal is its own error, distinct from silence.
+    let mut udp = ScriptUdp::new(false, vec![]);
+    assert_eq!(
+        resolve(&mut udp, [8, 8, 8, 8], b"example.com", 0x1234),
+        Err(ResolveError::SendFailed)
+    );
+    assert_eq!(udp.polls, 0);
+
+    // Silence costs exactly the 4-poll budget FNDNS has always used.
+    let mut udp = ScriptUdp::new(true, vec![]);
+    assert_eq!(
+        resolve(&mut udp, [8, 8, 8, 8], b"example.com", 0x1234),
+        Err(ResolveError::NoAnswer)
+    );
+    assert_eq!(udp.polls, 4);
+
+    // A name the codec rejects never reaches the transport.
+    let mut udp = ScriptUdp::new(true, vec![]);
+    assert_eq!(
+        resolve(&mut udp, [8, 8, 8, 8], b"", 0x1234),
+        Err(ResolveError::InvalidName)
+    );
+    assert!(udp.sent.is_empty());
+}
+
+#[test]
+fn dns_valid_hostname_gate() {
+    assert!(valid_hostname(b"example.com"));
+    assert!(valid_hostname(b"a"));
+    assert!(valid_hostname(b"ftp-1.lan"));
+    assert!(valid_hostname(b"192.0.2.1"));
+    assert!(!valid_hostname(b""));
+    assert!(!valid_hostname(b"-bad.com"));
+    assert!(!valid_hostname(b"bad-.com"));
+    assert!(!valid_hostname(b"a..b"));
+    assert!(!valid_hostname(b"under_score.lan"));
+    assert!(!valid_hostname(b"trailing."));
+    assert!(!valid_hostname(&[b'a'; 64]));
 }
 
 #[test]

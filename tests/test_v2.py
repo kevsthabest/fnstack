@@ -1244,6 +1244,133 @@ def test_15_ath_demand_poll():
     print(f"PASS 15: ATH demand-poll (probe verified at install; {n} verb calls in one 3-tick wait)")
 
 
+def test_16_fnftp_hostname():
+    # FNFTP by hostname (dns-resolve-clients): the tool must resolve
+    # through the shared resolver — config dns1, one UDP exchange —
+    # and only then open the control connection to the resolved
+    # address. One emulator host plays both roles at PEER_IP: DNS
+    # server (UDP 53) and FTP server (TCP 21 + PASV data), so the
+    # A record it hands out is its own address.
+    e = DosEmu("FNSTACK.COM")
+    e.set_config(LOCAL_IP, bytes([255, 255, 255, 0]), GW_IP, PEER_IP, bytes(4), PEER_IP)
+    payload = b"Hello from a hostname-resolved FTP server!\r\n" * 40
+    events = []
+    ctrl_port = [0]
+    ctrl_seq = [100]
+    ctrl_cmd = [b""]
+    ctrl_pending = [b"220 Test FTP ready\r\n"]
+    data_port = [0]
+    data_seq = [500]
+    ctrl_est = [False]
+    ctrl_ack = [0]
+    data_ack = [0]
+    sent_226 = [False]
+    data_off = [0]
+    data_fin_sent = [False]
+    retr_seen = [False]
+
+    def respond(frames):
+        out = []
+        for f in frames:
+            if f[12:14] == b"\x08\x06" and f[20:22] == b"\x00\x01":
+                out.append(arp_pkt(2, PEER_MAC, PEER_IP, MAC, LOCAL_IP))
+                continue
+            if f[12:14] != b"\x08\x00":
+                continue
+            if f[23] == 17 and unpack("!H", f[36:38])[0] == 53:
+                assert f[30:34] == PEER_IP, f"DNS query went to {f[30:34]!r}, not config dns1"
+                sport = unpack("!H", f[34:36])[0]
+                qlen = unpack("!H", f[38:40])[0] - 8
+                q = f[42 : 42 + qlen]
+                assert b"\x05files\x03lan\x00" in q, f"unexpected query name: {q!r}"
+                events.append("dns")
+                resp = bytearray(q)
+                resp[2], resp[3], resp[7] = 0x81, 0x80, 1
+                resp += bytes([0xC0, 0x0C, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4]) + PEER_IP
+                out.append(udp_pkt(PEER_MAC, MAC, PEER_IP, LOCAL_IP, 53, sport, bytes(resp)))
+                continue
+            if f[23] != 6:
+                continue
+            sport, dport, seq, ack = unpack("!HHII", f[34:46])
+            hlen = (f[46] >> 4) * 4
+            flags = f[47]
+            ip_len = unpack("!H", f[16:18])[0]
+            body = f[34 + hlen : 14 + ip_len]
+            if dport == 21:
+                ctrl_port[0] = sport
+                if flags & 2:
+                    events.append("syn")
+                    ctrl_ack[0] = seq + 1
+                    out.append(tcp_pkt(PEER_MAC, MAC, PEER_IP, LOCAL_IP, 21, sport, ctrl_seq[0], ctrl_ack[0], 0x12))
+                    ctrl_seq[0] += 1
+                    ctrl_est[0] = True
+                elif flags & 1:
+                    ctrl_ack[0] = seq + 1
+                    out.append(tcp_pkt(PEER_MAC, MAC, PEER_IP, LOCAL_IP, 21, sport, ctrl_seq[0], ctrl_ack[0], 0x11))
+                    ctrl_seq[0] += 1
+                else:
+                    if body:
+                        ctrl_ack[0] = seq + len(body)
+                        ctrl_cmd[0] += body
+                        while b"\r\n" in ctrl_cmd[0]:
+                            line, ctrl_cmd[0] = ctrl_cmd[0].split(b"\r\n", 1)
+                            if line.startswith(b"USER"):
+                                ctrl_pending[0] += b"331 Password\r\n"
+                            elif line.startswith(b"PASS"):
+                                ctrl_pending[0] += b"230 Logged in\r\n"
+                            elif line.startswith(b"TYPE"):
+                                ctrl_pending[0] += b"200 Binary\r\n"
+                            elif line.startswith(b"PASV"):
+                                ctrl_pending[0] += b"227 Entering Passive Mode (192,0,2,1,195,149)\r\n"
+                            elif line.startswith(b"RETR"):
+                                ctrl_pending[0] += b"150 Opening data\r\n"
+                                retr_seen[0] = True
+                            elif line.startswith(b"QUIT"):
+                                ctrl_pending[0] += b"221 Bye\r\n"
+                    if ctrl_pending[0]:
+                        send = ctrl_pending[0]
+                        ctrl_pending[0] = b""
+                        out.append(tcp_pkt(PEER_MAC, MAC, PEER_IP, LOCAL_IP, 21, sport, ctrl_seq[0], ctrl_ack[0], 0x18, data=send))
+                        ctrl_seq[0] += len(send)
+                    elif body:
+                        out.append(tcp_pkt(PEER_MAC, MAC, PEER_IP, LOCAL_IP, 21, sport, ctrl_seq[0], ctrl_ack[0], 0x10))
+            elif dport == 50069:
+                data_port[0] = sport
+                win = unpack("!H", f[48:50])[0]
+                if flags & 2:
+                    data_ack[0] = seq + 1
+                    out.append(tcp_pkt(PEER_MAC, MAC, PEER_IP, LOCAL_IP, 50069, sport, data_seq[0], data_ack[0], 0x12))
+                    data_seq[0] += 1
+                elif flags & 1:
+                    data_ack[0] = seq + 1
+                    out.append(tcp_pkt(PEER_MAC, MAC, PEER_IP, LOCAL_IP, 50069, sport, data_seq[0], data_ack[0], 0x11))
+                    if not sent_226[0]:
+                        sent_226[0] = True
+                        ctrl_pending[0] += b"226 Transfer complete\r\n"
+                elif retr_seen[0] and not data_fin_sent[0]:
+                    if ack == data_seq[0] and win >= min(1000, len(payload) - data_off[0]):
+                        if data_off[0] < len(payload):
+                            chunk = payload[data_off[0] : data_off[0] + min(1000, win)]
+                            data_off[0] += len(chunk)
+                            fl = 0x19 if data_off[0] == len(payload) else 0x18
+                            out.append(tcp_pkt(PEER_MAC, MAC, PEER_IP, LOCAL_IP, 50069, sport, data_seq[0], data_ack[0], fl, data=chunk))
+                            data_seq[0] += len(chunk) + (1 if fl & 1 else 0)
+                            if fl & 1:
+                                data_fin_sent[0] = True
+        if ctrl_est[0] and ctrl_pending[0]:
+            send = ctrl_pending[0]
+            ctrl_pending[0] = b""
+            out.append(tcp_pkt(PEER_MAC, MAC, PEER_IP, LOCAL_IP, 21, ctrl_port[0], ctrl_seq[0], ctrl_ack[0], 0x18, data=send))
+            ctrl_seq[0] += len(send)
+        return out
+
+    code, txt = e.run_tool("FNFTP.COM", b" files.lan GET hello.txt out.bin", respond, max_steps=1200)
+    assert code == 0 and b"FTP GET OK" in txt, (code, txt)
+    assert bytes(e.files["out.bin"]) == payload
+    assert events.index("dns") < events.index("syn"), f"resolution must precede connect: {events}"
+    print("PASS 16: FNFTP.COM by hostname (config-dns1 resolution, then GET from the resolved address)")
+
+
 if __name__ == "__main__":
     test_1_dhcp()
     test_2_ping()
@@ -1260,4 +1387,5 @@ if __name__ == "__main__":
     test_13_fndhcp_bat_invocation()
     test_14_fnftp_put()
     test_15_ath_demand_poll()
-    print("ALL 15 FNSTACK v2.0 END-TO-END TESTS PASSED")
+    test_16_fnftp_hostname()
+    print("ALL 16 FNSTACK v2.0 END-TO-END TESTS PASSED")

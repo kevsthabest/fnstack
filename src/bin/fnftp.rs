@@ -5,6 +5,7 @@
 mod dos_rt;
 
 use dos_rt::*;
+use fnstack::dns::{resolve, valid_hostname};
 use fnstack::ftp::{parse_code, parse_pasv};
 
 fn tcp_connect(tok: u16, ip: [u8; 4], port: u16) -> Option<u16> {
@@ -76,16 +77,50 @@ fn send_cmd(tok: u16, ctrl: u16, verb: &[u8], arg: &[u8]) -> bool {
     tcp_send_all(tok, ctrl, &line[..pos])
 }
 
-fn parse_host_port(s: &[u8]) -> Option<([u8; 4], u16)> {
+/// Splits the host argument into the host part (IP literal or
+/// hostname — the caller decides which) and the port. Port rules are
+/// the ones this tool has always had: `:0` is invalid, no suffix
+/// means 21.
+fn parse_host_arg(s: &[u8]) -> Option<(&[u8], u16)> {
     if let Some(colon) = s.iter().position(|&b| b == b':') {
-        let ip = parse_ip(&s[..colon])?;
         let port = parse_u16(&s[colon + 1..])?;
         if port == 0 {
             return None;
         }
-        Some((ip, port))
+        Some((&s[..colon], port))
     } else {
-        Some((parse_ip(s)?, 21))
+        Some((s, 21))
+    }
+}
+
+/// Resolves a hostname through the shared resolver, printing the
+/// failure in the same vocabulary FNDNS uses so the tools read as one
+/// suite. The UDP channel is closed before returning: the caller's
+/// registration stays, its TCP session still has to live under it.
+fn resolve_host(tok: u16, name: &[u8]) -> Option<[u8; 4]> {
+    let server = match config_dns_server() {
+        Ok(Some(ip)) => ip,
+        _ => {
+            puts(b"No DNS server configured.\r\n");
+            return None;
+        }
+    };
+    let mut udp = match D7DnsUdp::open(tok) {
+        Some(u) => u,
+        None => {
+            puts(b"UDP open failed.\r\n");
+            return None;
+        }
+    };
+    let txid = (ticks() as u16) ^ 0x444e;
+    let resolved = resolve(&mut udp, server, name, txid);
+    udp.close();
+    match resolved {
+        Ok(ip) => Some(ip),
+        Err(_) => {
+            puts(b"DNS lookup failed.\r\n");
+            None
+        }
     }
 }
 
@@ -111,16 +146,26 @@ pub extern "C" fn rust_main() -> u32 {
     let mut args: [&[u8]; 4] = [b""; 4];
     let nargs = split_ws(&cmd[..clen], &mut args);
     if nargs < 2 {
-        puts(b"Usage: FNFTP <ip[:port]> <LIST|GET|PUT> [remote] [local]\r\n");
+        puts(b"Usage: FNFTP <host[:port]> <LIST|GET|PUT> [remote] [local]\r\n");
         return 1;
     }
-    let (host_ip, host_port) = match parse_host_port(args[0]) {
+    let (host_name, host_port) = match parse_host_arg(args[0]) {
         Some(hp) => hp,
         None => {
             puts(b"Invalid host.\r\n");
             return 1;
         }
     };
+    // An IP literal takes the path this tool has always taken. A
+    // hostname is gated on syntax here, before any registration, so
+    // garbage input fails with the same message at the same point as
+    // a bad literal always has; resolution itself happens after
+    // registration, below.
+    let host_ip = parse_ip(host_name);
+    if host_ip.is_none() && !valid_hostname(host_name) {
+        puts(b"Invalid host.\r\n");
+        return 1;
+    }
     let verb = args[1];
     let is_list = eq_ci(verb, b"LIST");
     let is_get = eq_ci(verb, b"GET");
@@ -136,6 +181,16 @@ pub extern "C" fn rust_main() -> u32 {
             puts(b"Register failed.\r\n");
             return 1;
         }
+    };
+    let host_ip = match host_ip {
+        Some(ip) => ip,
+        None => match resolve_host(tok, host_name) {
+            Some(ip) => ip,
+            None => {
+                unregister(tok);
+                return 1;
+            }
+        },
     };
     let ctrl = match tcp_connect(tok, host_ip, host_port) {
         Some(h) => h,
