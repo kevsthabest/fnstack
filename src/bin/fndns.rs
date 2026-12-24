@@ -5,7 +5,7 @@
 mod dos_rt;
 
 use dos_rt::*;
-use fnstack::dns::{build_query, parse_a_record, DNS_PORT};
+use fnstack::dns::{build_query, resolve};
 
 #[no_mangle]
 pub extern "C" fn rust_main() -> u32 {
@@ -30,30 +30,29 @@ pub extern "C" fn rust_main() -> u32 {
             }
         }
     } else {
-        let mut cfg = ConfigBlock::new();
-        if !get_config(&mut cfg) {
-            puts(b"GET_CONFIG failed.\r\n");
-            return 1;
-        }
-        if cfg.dns1 != [0; 4] {
-            cfg.dns1
-        } else if cfg.dns2 != [0; 4] {
-            cfg.dns2
-        } else {
-            puts(b"No DNS server configured.\r\n");
-            return 1;
+        match config_dns_server() {
+            Ok(Some(ip)) => ip,
+            Ok(None) => {
+                puts(b"No DNS server configured.\r\n");
+                return 1;
+            }
+            Err(()) => {
+                puts(b"GET_CONFIG failed.\r\n");
+                return 1;
+            }
         }
     };
 
-    let mut pkt = [0u8; 512];
+    // Pre-validate the name before registering, as this tool always
+    // has: an invalid hostname must say so even on a machine where
+    // registration would fail. resolve() rebuilds the same query
+    // internally; the duplicate build is invisible outside this check.
     let txid = (ticks() as u16) ^ 0x444e;
-    let qlen = match build_query(&mut pkt, txid, host) {
-        Some(n) => n,
-        None => {
-            puts(b"Invalid hostname.\r\n");
-            return 1;
-        }
-    };
+    let mut scratch = [0u8; 512];
+    if build_query(&mut scratch, txid, host).is_none() {
+        puts(b"Invalid hostname.\r\n");
+        return 1;
+    }
 
     let tok = match register_dyn() {
         Some(t) => t,
@@ -62,48 +61,27 @@ pub extern "C" fn rust_main() -> u32 {
             return 1;
         }
     };
-    let mut req = Req24::new(0);
-    req.local_port = 0; // ephemeral
-    let (ax, _, handle, _, _) = d7(0xd710, tok, 0, &mut req as *mut Req24 as u16);
-    if ax != 0 {
-        puts(b"UDP open failed.\r\n");
-        unregister(tok);
-        return 1;
-    }
-
-    let mut resolved = None;
-    req = Req24::new(54);
-    req.peer_port = DNS_PORT;
-    req.peer_ip = server;
-    req.set_buf(pkt.as_ptr(), qlen as u16);
-    let (ax, _, _, _, _) = d7(0xd712, tok, handle, &mut req as *mut Req24 as u16);
-    if ax == 0 {
-        for _ in 0..4 {
-            req = Req24::new(36);
-            req.set_buf_mut(pkt.as_mut_ptr(), pkt.len() as u16);
-            let (rax, _, _, _, _) = d7(0xd713, tok, handle, &mut req as *mut Req24 as u16);
-            if rax == 0 {
-                let n = req.actual as usize;
-                if let Some(ip) = parse_a_record(&pkt[..n], txid) {
-                    resolved = Some(ip);
-                    break;
-                }
-            }
+    let mut udp = match D7DnsUdp::open(tok) {
+        Some(u) => u,
+        None => {
+            puts(b"UDP open failed.\r\n");
+            unregister(tok);
+            return 1;
         }
-    }
-
-    let _ = d7(0xd711, tok, handle, 0);
+    };
+    let resolved = resolve(&mut udp, server, host, txid);
+    udp.close();
     unregister(tok);
 
     match resolved {
-        Some(ip) => {
+        Ok(ip) => {
             puts(host);
             puts(b" -> ");
             put_ip(ip);
             puts(b"\r\n");
             0
         }
-        None => {
+        Err(_) => {
             puts(b"DNS lookup failed.\r\n");
             1
         }

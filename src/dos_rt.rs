@@ -233,6 +233,73 @@ pub fn get_config(cfg: &mut ConfigBlock) -> bool {
     ax == 0
 }
 
+/// The configured DNS server every client resolves through: the first
+/// non-zero of dns1, dns2. FNDNS picked its server this way inline;
+/// the selection is shared so no two tools can drift into different
+/// fallback orders. `Err(())` = GET_CONFIG failed, `Ok(None)` =
+/// neither server is configured.
+pub fn config_dns_server() -> Result<Option<[u8; 4]>, ()> {
+    let mut cfg = ConfigBlock::new();
+    if !get_config(&mut cfg) {
+        return Err(());
+    }
+    if cfg.dns1 != [0; 4] {
+        Ok(Some(cfg.dns1))
+    } else if cfg.dns2 != [0; 4] {
+        Ok(Some(cfg.dns2))
+    } else {
+        Ok(None)
+    }
+}
+
+/// UDP channel for `fnstack::dns::resolve` over the resident's D7
+/// verbs. The request shapes (timeouts 0/54/36, ephemeral local port)
+/// are FNDNS's proven ones, copied verbatim — the factoring must not
+/// retune the exchange the hardware legs already validated.
+pub struct D7DnsUdp {
+    tok: u16,
+    handle: u16,
+}
+
+impl D7DnsUdp {
+    pub fn open(tok: u16) -> Option<Self> {
+        let mut req = Req24::new(0);
+        req.local_port = 0; // ephemeral
+        let (ax, _, handle, _, _) = d7(0xd710, tok, 0, &mut req as *mut Req24 as u16);
+        if ax == 0 {
+            Some(Self { tok, handle })
+        } else {
+            None
+        }
+    }
+
+    pub fn close(self) {
+        let _ = d7(0xd711, self.tok, self.handle, 0);
+    }
+}
+
+impl fnstack::dns::DnsUdp for D7DnsUdp {
+    fn send_to(&mut self, server: [u8; 4], pkt: &[u8]) -> bool {
+        let mut req = Req24::new(54);
+        req.peer_port = fnstack::dns::DNS_PORT;
+        req.peer_ip = server;
+        req.set_buf(pkt.as_ptr(), pkt.len() as u16);
+        let (ax, _, _, _, _) = d7(0xd712, self.tok, self.handle, &mut req as *mut Req24 as u16);
+        ax == 0
+    }
+
+    fn recv(&mut self, buf: &mut [u8]) -> Option<usize> {
+        let mut req = Req24::new(36);
+        req.set_buf_mut(buf.as_mut_ptr(), buf.len() as u16);
+        let (ax, _, _, _, _) = d7(0xd713, self.tok, self.handle, &mut req as *mut Req24 as u16);
+        if ax == 0 {
+            Some(req.actual as usize)
+        } else {
+            None
+        }
+    }
+}
+
 pub fn set_config(cfg: &mut ConfigBlock, garp: bool) -> bool {
     set_config_raw(cfg, garp) == 0
 }
