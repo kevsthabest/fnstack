@@ -54,7 +54,7 @@ before starting it; leave the result here when you stop.
 
 | Date | Who | Step claimed | Branch | State |
 |---|---|---|---|---|
-| 2026-12-24 | Builder (client-apps programme, the owner's direct instruction) | Feature 1 dns-resolve-clients: shared `fnstack::dns::resolve()`, FNDNS refactor (no behaviour change), FNFTP hostname support; spec at `docs/dns-resolve-spec.md` | agent/fnstack/dns-resolve-clients | in progress |
+| 2026-12-24 | Builder (client-apps programme, the owner's direct instruction) | Feature 1 dns-resolve-clients: shared `fnstack::dns::resolve()`, FNDNS refactor (no behaviour change), FNFTP hostname support; spec at `docs/dns-resolve-spec.md` | agent/fnstack/dns-resolve-clients | complete · emulator-verified (see entry below); DynaBook hardware run pending the owner's console step |
 | 2026-12-22 | FNSTACK seat (owner's go) | Throughput step 2: RX ring 2 -> 8 slots (evidence: rx_drops Δ576 in the 8192-window run) | agent/fnstack/rx-ring-8 | released · offline-verified (see entry below); hardware run pending |
 | 2026-12-22 | FNSTACK seat (owner's go) | Throughput step: primary TCP window 2920 -> 8192 RX / 5840 TX; new FNSTATS.COM diagnostics tool | agent/fnstack/window-8192-fnstats | released · offline-verified (see entry below); hardware run pending |
 | 2026-12-22 | FNSTACK seat (owner's decision) | SPEC amendment: temporary resident ceiling 0xA000 -> 0xF000 | agent/fnstack/temp-ceiling-f000 | released · see amendment entry below |
@@ -1645,3 +1645,44 @@ verification evidence appended here. Emulator-green is the PR bar;
 DynaBook hardware runs are the owner's console step and are recorded
 as pending until run. Seat: FNDRIVE seat coordinating, per the
 owner's instruction in that chat.
+
+### Feature 1: dns-resolve-clients — DONE, emulator-verified (2026-12-24)
+
+Branch `agent/fnstack/dns-resolve-clients`; spec at
+`docs/dns-resolve-spec.md`. The query/exchange loop that lived inside
+`src/bin/fndns.rs` is now `fnstack::dns::resolve()` over a `DnsUdp`
+transport seam in `src/dns.rs` (send once, poll receive up to 4
+times, first TXID-matching A record wins — FNDNS's behaviour moved,
+not re-thought). The D7 adapter (`D7DnsUdp`, FNDNS's exact Req24
+shapes) and the shared dns1-then-dns2 selection
+(`config_dns_server`) live in `src/dos_rt.rs`, which only tool
+binaries include. FNDNS refactored onto the shared path with the
+same strings, exit codes, and check ordering. FNFTP takes a
+hostname anywhere it took an IP literal: literals keep the old path,
+names are syntax-gated pre-registration (`valid_hostname`) and
+resolved under the session registration before the control
+connection opens; usage line now `<host[:port]>`.
+
+Linkage constraint, verified by rebuild: `fnstack::dns` was
+referenced only by `fndns.rs` and the lib unit tests; the resident
+never calls it. Before/after `build.py` sha256 — all four resident
+variants **identical**: FNSTACK.COM `bf638e66` (60,443 B),
+FNSTACKT.COM `727e00de`, FNUPPER.COM `dc683661` (61,136 B),
+FNUPPERT.COM `682308f4`. FNPROBE/FNTIME/FNDHCP/FNPING/FNAGENTD/
+FNSTATS also byte-identical (the dos_rt additions strip out of the
+tools that don't use them). Changed binaries: FNDNS.COM 3,650 ->
+3,761 B (`1174060f`), FNFTP.COM 6,080 -> 7,943 B (`bd08f5fb`).
+
+Tests: cargo `test --lib` 20/20 (new `dns_resolve_shared_exchange`
+— scripted transport: immediate answer, wrong-TXID-then-right,
+SendFailed, NoAnswer at exactly 4 polls, InvalidName unsent — and
+`dns_valid_hostname_gate`). Python emulator suite `tests/test_v2.py`
+**16/16**: PASS 3 (FNDNS unchanged), PASS 6/14 (FNFTP literal
+GET/PUT unchanged), new PASS 16 (FNFTP by hostname: query for
+`files.lan` observed at config dns1 before the first SYN, GET
+completed from the resolved address, payload byte-exact).
+`tests/test_fnagentd.py` 3/3.
+
+DynaBook hardware run: **pending the owner's console step** (boot
+profile 4; `FNDNS example.com`; `FNFTP <hostname> LIST` against a
+LAN server).
