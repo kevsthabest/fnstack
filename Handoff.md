@@ -1600,3 +1600,47 @@ The owner ran N:\DOOM\DOOM.EXE from the combined state
 (FNDRIVE + FNAGENTD on the demand-poll build) and reports
 it worked nicely — the real consumer workload, game data
 streaming over FNDRIVE, on the shipped stack.
+
+## Client-apps programme — CLAIMED 2026-12-24 (owner's direct instruction)
+
+The owner directed this programme from the FNDRIVE seat after an mTCP
+suite comparison: spec and build the useful mTCP applications FNSTACK
+lacks, one PR per feature. Ground truth checked against main first:
+FNDNS.COM already exists as a one-shot resolver tool over
+`fnstack::dns`, but no client consumes resolution (FNFTP takes IP
+literals only); no SNTP, Telnet, HTTP client, or FTP server exists
+anywhere in src. Five features, build order by dependency:
+
+1. **dns-resolve-clients** (branch `agent/fnstack/dns-resolve-clients`):
+   factor the query/exchange loop out of `src/bin/fndns.rs` into a
+   shared `fnstack::dns::resolve()`; FNDNS refactors onto it with no
+   behaviour change; FNFTP accepts a hostname anywhere it takes an IP.
+   No stack API or wire change.
+2. **fnsntp** (branch `agent/fnstack/fnsntp`): SNTP client (UDP 123,
+   RFC 4330). Server by name (via feature 1) or IP; computes the clock
+   offset from the four timestamps; sets the DOS date/time via
+   INT 21h AH=2Bh/2Dh when the offset is sane (guard band), `/Q`
+   query-only mode; prints offset and before/after.
+3. **fnhtget** (branch `agent/fnstack/fnhtget`): HTTP/1.0 GET client,
+   http only (no TLS, stated in the spec). Streams the body binary-safe
+   to a file, prints the status line and byte count, follows up to 3
+   redirects, handles close-delimited and chunked bodies.
+4. **fntelnet** (branch `agent/fnstack/fntelnet`): Telnet client.
+   IAC negotiation kept minimal (accept SGA, refuse the rest per
+   RFC 854 practice), local echo off, socket bytes pass raw to the
+   console (NANSI renders ANSI), Ctrl-] command character with
+   q = quit. No NAWS in v1.
+5. **fnftpsrv** (branch `agent/fnstack/fnftpsrv`): FTP server on the
+   stack's passive-listen verbs (the FNAGENTD pattern). Single control
+   session in v1 (second gets 421); USER/PASS from FNFTPSRV.CFG in the
+   AGENTD USERS.TXT token family; all paths jailed under a configured
+   root; PASV data connections; USER PASS SYST TYPE PASV LIST NLST
+   RETR STOR DELE MKD RMD CWD CDUP PWD NOOP QUIT.
+
+Each feature carries its full spec as `docs/<feature>-spec.md` in its
+own PR, tests in the repo's existing patterns (cargo unit tests for
+pure logic, python emulator suites for behaviour), and its
+verification evidence appended here. Emulator-green is the PR bar;
+DynaBook hardware runs are the owner's console step and are recorded
+as pending until run. Seat: FNDRIVE seat coordinating, per the
+owner's instruction in that chat.
