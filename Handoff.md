@@ -54,6 +54,7 @@ before starting it; leave the result here when you stop.
 
 | Date | Who | Step claimed | Branch | State |
 |---|---|---|---|---|
+| 2026-12-24 | Builder (client-apps programme, the owner's direct instruction) | Feature 1 dns-resolve-clients: shared `fnstack::dns::resolve()`, FNDNS refactor (no behaviour change), FNFTP hostname support; spec at `docs/dns-resolve-spec.md` | agent/fnstack/dns-resolve-clients | in progress |
 | 2026-12-22 | FNSTACK seat (owner's go) | Throughput step 2: RX ring 2 -> 8 slots (evidence: rx_drops Δ576 in the 8192-window run) | agent/fnstack/rx-ring-8 | released · offline-verified (see entry below); hardware run pending |
 | 2026-12-22 | FNSTACK seat (owner's go) | Throughput step: primary TCP window 2920 -> 8192 RX / 5840 TX; new FNSTATS.COM diagnostics tool | agent/fnstack/window-8192-fnstats | released · offline-verified (see entry below); hardware run pending |
 | 2026-12-22 | FNSTACK seat (owner's decision) | SPEC amendment: temporary resident ceiling 0xA000 -> 0xF000 | agent/fnstack/temp-ceiling-f000 | released · see amendment entry below |
